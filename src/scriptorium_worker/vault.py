@@ -16,6 +16,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from types import TracebackType
 from typing import Any
 
 import yaml
@@ -220,12 +221,12 @@ class Vault:
             os.close(self._root_fd)
             self._closed = True
 
-    def __enter__(self) -> Vault:
+    def __enter__(self) -> Vault:  # noqa: PYI034 - keep Python 3.10 compatibility
         if self._closed:
             raise VaultError("Vault is closed")
         return self
 
-    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
+    def __exit__(\n        self,\n        exc_type: type[BaseException] | None,\n        exc: BaseException | None,\n        traceback: TracebackType | None,\n    ) -> None:
         self.close()
 
     def _ensure_open(self) -> None:
@@ -253,7 +254,7 @@ class Vault:
                 os.close(fd)
                 fd = next_fd
             return fd
-        except Exception:  # noqa: BLE001 - close the descriptor on every failure
+        except Exception:
             os.close(fd)
             raise
 
