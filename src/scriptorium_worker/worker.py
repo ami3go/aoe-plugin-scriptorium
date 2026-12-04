@@ -1,16 +1,98 @@
-"""Minimal JSON-RPC (ndjson over stdio) worker skeleton for AoE plugins.
+"""JSON-RPC 2.0 worker and durable note commands for Scriptorium.
 
-This is the Scriptorium command surface scaffold. Methods return structured
-placeholders until vault/sync/pane wiring is implemented.
+AoE command invocations are notifications. The worker uses correlated JSON-RPC
+requests on the same stdio stream for host APIs such as sessions.list,
+config.get, sessions.last_turn.get, and ui.state.set.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import sys
-from typing import Any
+from datetime import datetime
+from pathlib import Path, PurePosixPath
+from typing import Any, TextIO
+
+from .vault import Note, Vault, VaultConflict, VaultError, VaultNotFound
 
 PLUGIN_ID = "dev.ami3go.scriptorium"
+COMMAND_PREFIX = f"plugin.{PLUGIN_ID}."
+JSONRPC_METHOD = "plugin.command.invoke"
+PANE_ID = "scriptorium_pane"
+MAX_CAPTURE_CHARS = 16_000
+_MISSING = object()
+
+
+class RpcFault(Exception):
+    """An expected JSON-RPC failure with a stable public error code."""
+
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+class HostRpc:
+    """Synchronous, correlated client for AoE host RPCs over worker stdio."""
+
+    def __init__(
+        self,
+        stdin: TextIO,
+        stdout: TextIO,
+        stderr: TextIO,
+    ) -> None:
+        self.stdin = stdin
+        self.stdout = stdout
+        self.stderr = stderr
+        self._next_id = 0
+
+    def call(self, method: str, params: dict[str, Any]) -> Any:
+        self._next_id += 1
+        request_id = f"p-{self._next_id}"
+        request = {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "method": method,
+            "params": params,
+        }
+        self.stdout.write(json.dumps(request, allow_nan=False) + "\n")
+        self.stdout.flush()
+
+        while True:
+            line = self.stdin.readline()
+            if not line:
+                raise RpcFault(-32603, "AoE host connection closed")
+
+            try:
+                message = json.loads(line, parse_constant=_reject_json_constant)
+            except (json.JSONDecodeError, ValueError):
+                self.stderr.write("Ignored malformed host RPC stream message\n")
+                continue
+
+            if not isinstance(message, dict):
+                continue
+
+            # Host notifications may arrive while a request is outstanding.
+            # They are fire-and-forget and must never be answered.
+            if isinstance(message.get("method"), str):
+                if "id" in message:
+                    response = {
+                        "jsonrpc": "2.0",
+                        "id": message["id"],
+                        "error": {"code": -32601, "message": "Method not found"},
+                    }
+                    self.stdout.write(json.dumps(response, allow_nan=False) + "\n")
+                    self.stdout.flush()
+                continue
+
+            if message.get("id") != request_id:
+                continue
+            if isinstance(message.get("error"), dict):
+                raise RpcFault(-32000, "AoE host request failed")
+            if "result" not in message:
+                raise RpcFault(-32603, "AoE host returned an invalid response")
+            return message["result"]
 
 
 def _result(req_id: Any, result: Any) -> dict[str, Any]:
@@ -18,59 +100,336 @@ def _result(req_id: Any, result: Any) -> dict[str, Any]:
 
 
 def _error(req_id: Any, code: int, message: str) -> dict[str, Any]:
-    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+    return {
+        "jsonrpc": "2.0",
+        "id": req_id,
+        "error": {"code": code, "message": message},
+    }
 
 
-def handle(method: str, params: dict[str, Any]) -> dict[str, Any]:
-    if method in {"ping", "scriptorium.ping"}:
-        return {"ok": True, "plugin": PLUGIN_ID}
-    if method in {"status", "scriptorium.status"}:
-        return {"ok": True, "plugin": PLUGIN_ID, "state": "scaffold"}
-    if method in {"open", "scriptorium.open"}:
-        return {"ok": True, "action": "open_pane", "pane": "scriptorium_pane"}
-    if method in {"ink", "scriptorium.ink"}:
-        return {"ok": True, "action": "ink", "text": params.get("text", "")}
-    if method in {"daily_scroll", "scriptorium.daily_scroll"}:
-        return {"ok": True, "action": "daily_scroll"}
-    if method in {"save_reply", "scriptorium.save_reply"}:
-        return {"ok": True, "action": "save_reply", "session": params.get("session")}
-    if method in {"link_context", "scriptorium.link_context"}:
-        return {"ok": True, "action": "link_context", "session": params.get("session")}
-    if method in {"sync_now", "scriptorium.sync_now"}:
+def _valid_id(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    if value is None or isinstance(value, str):
+        return True
+    if isinstance(value, int):
+        return True
+    return isinstance(value, float) and math.isfinite(value)
+
+
+def _require_host(host_rpc: HostRpc | Any | None) -> Any:
+    if host_rpc is None:
+        raise RpcFault(-32603, "Host RPC is unavailable")
+    return host_rpc
+
+
+def _session_and_vault(host_rpc: Any, session_id: Any) -> tuple[dict[str, Any], Vault]:
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise RpcFault(-32602, "A session_id is required")
+
+    sessions_result = host_rpc.call("sessions.list", {})
+    sessions = sessions_result.get("sessions") if isinstance(sessions_result, dict) else None
+    if not isinstance(sessions, list):
+        raise RpcFault(-32603, "AoE returned an invalid session list")
+    session = next(
+        (
+            item
+            for item in sessions
+            if isinstance(item, dict) and item.get("id") == session_id
+        ),
+        None,
+    )
+    if session is None:
+        raise RpcFault(-32004, "Session was not found")
+    if session.get("trashed") or session.get("archived"):
+        raise RpcFault(-32004, "Archived or trashed sessions cannot be used")
+
+    project_path = session.get("project_path")
+    if not isinstance(project_path, str) or not project_path:
+        raise RpcFault(-32004, "Session has no project directory")
+    try:
+        project_root = Path(project_path).resolve(strict=True)
+    except OSError as exc:
+        raise RpcFault(-32004, "Session project directory is unavailable") from exc
+    if not project_root.is_dir():
+        raise RpcFault(-32004, "Session project directory is unavailable")
+
+    config = host_rpc.call(
+        "config.get",
+        {"key": "vault_path", "project_path": str(project_root)},
+    )
+    configured_path = config.get("value") if isinstance(config, dict) else None
+    if configured_path is None:
+        configured_path = "notes"
+    if (
+        not isinstance(configured_path, str)
+        or not configured_path
+        or "\\" in configured_path
+        or "\x00" in configured_path
+    ):
+        raise RpcFault(-32603, "Configured vault path is invalid")
+
+    relative = PurePosixPath(configured_path)
+    if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+        raise RpcFault(-32603, "Vault path must be relative to the project")
+    if relative.parts and ":" in relative.parts[0]:
+        raise RpcFault(-32603, "Vault path must be relative to the project")
+
+    candidate = (project_root / Path(*relative.parts)).resolve(strict=False)
+    if not candidate.is_relative_to(project_root):
+        raise RpcFault(-32603, "Vault path escapes the session project")
+
+    try:
+        vault = Vault(candidate)
+    except VaultError as exc:
+        raise RpcFault(-32603, "Vault could not be opened safely") from exc
+    return session, vault
+
+
+def _daily_note(vault: Vault, day: str) -> tuple[str, Note]:
+    path = f"daily/{day}.md"
+    try:
+        return path, vault.read_note(path)
+    except VaultNotFound:
+        note = Note.create(f"Daily Scroll — {day}", "", tags=["daily"])
+        try:
+            vault.create_text(path, note.to_markdown())
+            return path, note
+        except VaultConflict:
+            return path, vault.read_note(path)
+
+
+def _push_pane(host_rpc: Any, session_id: str, title: str, body: str) -> None:
+    # Keep a generous margin under AoE's 64 KiB UI-state payload limit.
+    display_body = body if len(body) <= 48_000 else body[-48_000:]
+    payload = {
+        "title": "Scriptorium",
+        "default_location": "right",
+        "icon": "notebook-pen",
+        "blocks": [
+            {"kind": "heading", "text": title},
+            {"kind": "markdown", "text": display_body or "_No content yet._"},
+        ],
+    }
+    try:
+        host_rpc.call(
+            "ui.state.set",
+            {
+                "slot": "pane",
+                "id": PANE_ID,
+                "session_id": session_id,
+                "payload": payload,
+            },
+        )
+    except RpcFault:
+        # Persistence is primary; a temporarily unavailable pane must not undo it.
+        host_rpc.stderr.write("Scriptorium saved the note, but the pane could not refresh\n")
+
+
+def _daily_scroll(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    _, vault = _session_and_vault(host_rpc, session_id)
+    try:
+        day = datetime.now().astimezone().date().isoformat()
+        path, note = _daily_note(vault, day)
+        _push_pane(host_rpc, session_id, note.title, note.body)
+        return {"ok": True, "action": "daily_scroll", "path": path, "note_id": note.id}
+    finally:
+        vault.close()
+
+
+def _ink(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    text = params.get("text")
+    if not isinstance(text, str) or not text.strip() or len(text) > MAX_CAPTURE_CHARS:
+        raise RpcFault(-32602, "Ink requires non-empty text of at most 16000 characters")
+    if "\x00" in text:
+        raise RpcFault(-32602, "Ink text contains an invalid character")
+
+    target = params.get("target", "inbox")
+    if target not in {"inbox", "daily"}:
+        raise RpcFault(-32602, "Ink target must be inbox or daily")
+
+    _, vault = _session_and_vault(host_rpc, session_id)
+    try:
+        if target == "daily":
+            day = datetime.now().astimezone().date().isoformat()
+            path, note = _daily_note(vault, day)
+            timestamp = datetime.now().astimezone().strftime("%H:%M")
+            separator = "\n\n" if note.body.strip() else ""
+            note.body = f"{note.body.rstrip()}{separator}## {timestamp}\n\n{text.strip()}\n"
+            vault.update_note(path, note)
+        else:
+            title = params.get("title")
+            if not isinstance(title, str) or not title.strip():
+                title = next(
+                    (line.strip().lstrip("#").strip() for line in text.splitlines() if line.strip()),
+                    "Quick capture",
+                )[:100]
+            note = Note.create(title, text.rstrip() + "\n", tags=["inbox"])
+            path = vault.create_note(note, folder="inbox")
+
+        _push_pane(host_rpc, session_id, note.title, note.body)
+        return {"ok": True, "action": "ink", "path": path, "note_id": note.id}
+    finally:
+        vault.close()
+
+
+def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    if not isinstance(session_id, str) or not session_id:
+        raise RpcFault(-32602, "A session_id is required")
+
+    turn = host_rpc.call("sessions.last_turn.get", {"session_id": session_id})
+    if not isinstance(turn, dict):
+        raise RpcFault(-32603, "AoE returned an invalid transcript response")
+    turn_id = turn.get("turn_id")
+    text = turn.get("text")
+    if not isinstance(turn_id, str) or not turn_id:
+        raise RpcFault(-32603, "AoE returned an invalid turn identifier")
+    if not isinstance(text, str) or not text.strip():
+        raise RpcFault(-32004, "The session has no completed text reply to save")
+
+    _, vault = _session_and_vault(host_rpc, session_id)
+    try:
+        # Make repeated palette invocations idempotent for a completed turn.
+        for path in vault.list_markdown():
+            try:
+                existing = vault.read_note(path)
+            except VaultError:
+                continue
+            if existing.metadata.get("turn_id") == turn_id:
+                _push_pane(host_rpc, session_id, existing.title, existing.body)
+                return {"ok": True, "action": "save_reply", "path": path, "duplicate": True}
+
+        ended_at = turn.get("at")
+        stamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
+        note = Note.create(
+            f"Agent reply — {stamp}",
+            text.rstrip() + "\n",
+            tags=["agent", "reply"],
+            source="agent",
+            session_id=session_id,
+        )
+        note.metadata["turn_id"] = turn_id
+        if isinstance(ended_at, str):
+            note.metadata["turn_ended_at"] = ended_at
+        note.metadata["truncated"] = bool(turn.get("truncated", False))
+        note.metadata["mid_turn"] = bool(turn.get("mid_turn", False))
+        path = vault.create_note(note, folder="scrolls")
+        _push_pane(host_rpc, session_id, note.title, note.body)
+        return {"ok": True, "action": "save_reply", "path": path, "duplicate": False}
+    finally:
+        vault.close()
+
+
+def dispatch_command(
+    command: str,
+    params: dict[str, Any],
+    host_rpc: HostRpc | Any | None = None,
+) -> dict[str, Any]:
+    """Dispatch an exact host-generated command name."""
+    if not isinstance(command, str) or not command.startswith(COMMAND_PREFIX):
+        raise RpcFault(-32601, "Method not found")
+    command_id = command[len(COMMAND_PREFIX) :]
+    if not command_id or "." in command_id:
+        raise RpcFault(-32601, "Method not found")
+
+    if command_id in {"open", "daily_scroll"}:
+        return _daily_scroll(_require_host(host_rpc), params)
+    if command_id == "ink":
+        return _ink(_require_host(host_rpc), params)
+    if command_id == "save_reply":
+        return _save_reply(_require_host(host_rpc), params)
+    if command_id == "link_context":
+        return {"ok": True, "action": "link_context", "session": params.get("session_id")}
+    if command_id == "sync_now":
         return {"ok": True, "action": "sync_now", "mode": "git-queue"}
-    raise KeyError(method)
+    raise RpcFault(-32601, "Method not found")
+
+
+def handle(
+    method: str,
+    params: dict[str, Any],
+    host_rpc: HostRpc | Any | None = None,
+) -> dict[str, Any]:
+    if method != JSONRPC_METHOD:
+        raise RpcFault(-32601, "Method not found")
+    if not isinstance(params, dict):
+        raise RpcFault(-32602, "Invalid params")
+    command = params.get("command")
+    if not isinstance(command, str):
+        raise RpcFault(-32602, "Invalid params")
+    return dispatch_command(command, params, host_rpc)
+
+
+def process_request(
+    request: Any,
+    host_rpc: HostRpc | Any | None = None,
+) -> dict[str, Any] | list[dict[str, Any]] | None:
+    """Process one JSON-RPC value; host notifications never receive replies."""
+    if isinstance(request, list):
+        if not request:
+            return _error(None, -32600, "Invalid Request")
+        responses = [process_request(item, host_rpc) for item in request]
+        return [item for item in responses if item is not None] or None
+    if not isinstance(request, dict):
+        return _error(None, -32600, "Invalid Request")
+
+    req_id = request.get("id", _MISSING)
+    notification = req_id is _MISSING
+    if request.get("jsonrpc") != "2.0":
+        return _error(req_id if _valid_id(req_id) else None, -32600, "Invalid Request")
+    method = request.get("method")
+    if not isinstance(method, str) or not method:
+        return _error(req_id if _valid_id(req_id) else None, -32600, "Invalid Request")
+    if not notification and not _valid_id(req_id):
+        return _error(None, -32600, "Invalid Request")
+
+    params = request.get("params", {})
+    if not isinstance(params, (dict, list)):
+        return None if notification else _error(req_id, -32602, "Invalid params")
+    if method != JSONRPC_METHOD:
+        return None if notification else _error(req_id, -32601, "Method not found")
+    if not isinstance(params, dict):
+        return None if notification else _error(req_id, -32602, "Invalid params")
+
+    try:
+        result = handle(method, params, host_rpc)
+    except RpcFault as fault:
+        if notification:
+            if host_rpc is not None:
+                host_rpc.stderr.write(f"Scriptorium command rejected: {fault.message}\n")
+            return None
+        return _error(req_id, fault.code, fault.message)
+    except Exception as exc:  # noqa: BLE001 - contain unexpected worker failures
+        if host_rpc is not None:
+            host_rpc.stderr.write(f"Unhandled Scriptorium failure ({type(exc).__name__})\n")
+        return None if notification else _error(req_id, -32603, "Internal error")
+    return None if notification else _result(req_id, result)
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"Invalid JSON constant: {value}")
 
 
 def main() -> int:
-    for line in sys.stdin:
-        line = line.strip()
+    """Run the newline-delimited JSON-RPC stdio loop."""
+    host_rpc = HostRpc(sys.stdin, sys.stdout, sys.stderr)
+    while True:
+        line = sys.stdin.readline()
         if not line:
+            break
+        if not line.strip():
             continue
         try:
-            req = json.loads(line)
-        except json.JSONDecodeError as exc:
-            sys.stdout.write(json.dumps(_error(None, -32700, f"parse error: {exc}")) + "\n")
-            sys.stdout.flush()
-            continue
-
-        req_id = req.get("id")
-        method = req.get("method", "")
-        params = req.get("params") or {}
-        try:
-            result = handle(method, params)
-        except KeyError:
-            if req_id is None:
-                continue
-            response = _error(req_id, -32601, f"method not found: {method}")
-        except Exception as exc:  # noqa: BLE001 - keep unexpected handler failures inside the worker
-            if req_id is None:
-                continue
-            response = _error(req_id, -32000, str(exc))
+            request = json.loads(line, parse_constant=_reject_json_constant)
+        except (json.JSONDecodeError, ValueError):
+            response = _error(None, -32700, "Parse error")
         else:
-            if req_id is None:
-                continue
-            response = _result(req_id, result)
+            response = process_request(request, host_rpc)
 
-        sys.stdout.write(json.dumps(response) + "\n")
-        sys.stdout.flush()
+        if response is not None:
+            sys.stdout.write(json.dumps(response, allow_nan=False) + "\n")
+            sys.stdout.flush()
     return 0
