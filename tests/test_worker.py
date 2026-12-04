@@ -456,3 +456,60 @@ def test_link_context_rejects_traversal_and_missing_files(project: Path) -> None
         _dispatch(host, "link_context", note_path=path, file_path="missing.py")
     with Vault(project / "notes") as vault:
         assert vault.read_note(path).metadata.get("context_links", []) == []
+
+
+
+def test_open_command_renders_navigable_note_browser(project: Path) -> None:
+    host = FakeHost(project)
+    with Vault(project / "notes") as vault:
+        inbox_path = vault.create_note(Note.create("Inbox idea", "Capture body"), folder="inbox")
+        vault.create_note(Note.create("Project note", "Project body"), folder="scrolls")
+
+    result = _dispatch(host, "open")
+
+    assert result["action"] == "list_notes"
+    pane = next(
+        params["payload"]
+        for method, params in host.calls
+        if method == "ui.state.set" and params.get("slot") == "pane"
+    )
+    inbox = next(block for block in pane["blocks"] if block.get("title", "").startswith("Inbox"))
+    row = next(child for child in inbox["children"] if child.get("label") == "Inbox idea")
+    assert row["method"] == worker.OPEN_NOTE_METHOD
+    assert row["params"]["path"] == inbox_path
+    assert any(block.get("method") == worker.SYNC_ACTION_METHOD for block in pane["blocks"])
+
+
+def test_pane_open_note_and_back_actions_render_selected_note(project: Path) -> None:
+    host = FakeHost(project)
+    with Vault(project / "notes") as vault:
+        path = vault.create_note(Note.create("Selected note", "The body is preserved."))
+
+    open_request = {
+        "jsonrpc": "2.0",
+        "method": worker.OPEN_NOTE_METHOD,
+        "params": {"session_id": "session-1", "path": path},
+    }
+    assert worker.process_request(open_request, host) is None
+    pane = [
+        params["payload"]
+        for method, params in host.calls
+        if method == "ui.state.set" and params.get("slot") == "pane"
+    ][-1]
+    assert any(block.get("text") == "Selected note" for block in pane["blocks"])
+    comment = next(block for block in pane["blocks"] if block.get("kind") == "comment")
+    assert comment["body"] == "The body is preserved."
+    assert any(block.get("method") == worker.LIST_NOTES_METHOD for block in pane["blocks"])
+
+    back_request = {
+        "jsonrpc": "2.0",
+        "method": worker.LIST_NOTES_METHOD,
+        "params": {"session_id": "session-1"},
+    }
+    assert worker.process_request(back_request, host) is None
+    pane = [
+        params["payload"]
+        for method, params in host.calls
+        if method == "ui.state.set" and params.get("slot") == "pane"
+    ][-1]
+    assert any(block.get("title", "").startswith("Notes and Agent Replies") for block in pane["blocks"])
