@@ -522,7 +522,7 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
                         "pending": False,
                         "message": (
                             "The upstream has newer commits. Scriptorium left the "
-                            "worktree and index untouched; update the worktree before syncing again."
+                            "worktree and index untouched; update it before syncing again."
                         ),
                     }
                 if base != remote_commit:
