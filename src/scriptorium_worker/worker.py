@@ -676,7 +676,7 @@ def _link_context(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
                 normalized.append(dict(item))
         note.metadata["context_links"] = normalized
         vault.update_note(note_path, note)
-        _push_vault_pane(host_rpc, session_id, vault, selected_path=path)
+        _push_vault_pane(host_rpc, session_id, vault, selected_path=note_path)
         return {
             "ok": True,
             "action": "link_context",
