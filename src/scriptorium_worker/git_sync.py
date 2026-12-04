@@ -253,6 +253,17 @@ def _snapshot_commit(
     try:
         _git(repo, ["read-tree", base], env=index_env)
         current = _note_files(vault)
+        # A note already staged by the user belongs to their Git workflow. Do
+        # not duplicate it in the Scriptorium commit or alter the real index.
+        staged_result = _git(
+            repo,
+            ["diff", "--cached", "--name-only", "-z", "--", f":(literal){vault_rel}"],
+        )
+        staged = {
+            item.decode("utf-8", "surrogateescape")
+            for item in staged_result.stdout.split(b"\0")
+            if item
+        }
         tracked_result = _git(
             repo,
             ["ls-files", "-z", "--", f":(literal){vault_rel}"],
@@ -269,8 +280,9 @@ def _snapshot_commit(
         }
         for relative in current:
             path = f"{vault_rel}/{relative}"
-            _git(repo, ["add", "--", f":(literal){path}"], env=index_env)
-        for old_path in sorted(tracked - current_repo_paths):
+            if path not in staged:
+                _git(repo, ["add", "--", f":(literal){path}"], env=index_env)
+        for old_path in sorted(tracked - current_repo_paths - staged):
             if old_path.startswith(prefix) and old_path.casefold().endswith(".md"):
                 _git(
                     repo,
