@@ -50,7 +50,15 @@ def test_wikilink_unresolved_target_is_preserved(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "value",
-    ["../secret.png", "/tmp/file.png", "assets/../secret.png", "assets\\\\x.png", "https://x/y", "assets/%2e%2e/secret.png", "assets/file.png#fragment"],
+    [
+        "../secret.png",
+        "/tmp/file.png",
+        "assets/../secret.png",
+        "assets\\\\x.png",
+        "https://x/y",
+        "assets/%2e%2e/secret.png",
+        "assets/file.png#fragment",
+    ],
 )
 def test_attachment_link_rejects_unsafe_paths(value: str) -> None:
     with pytest.raises(ValueError):
@@ -95,9 +103,9 @@ See [[Another Note|alias]].
 
 def test_malformed_frontmatter_is_not_indexed_or_rewritten(tmp_path: Path) -> None:
     with Vault(tmp_path / "vault") as vault:
-        vault.create_text("broken.md", "---\\nid: [unterminated\\n---\\nbody")
+        vault.create_text("broken.md", "---\nid: [unterminated\n---\nbody")
         vault.create_note(Note.create("Healthy", "Keep this note."))
         index = NoteIndex.build(vault)
 
         assert [item.note.title for item in index.notes] == ["Healthy"]
-        assert vault.read_text("broken.md") == "---\\nid: [unterminated\\n---\\nbody"
+        assert vault.read_text("broken.md") == "---\nid: [unterminated\n---\nbody"
