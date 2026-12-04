@@ -18,8 +18,14 @@ jobs:
       - name: Install
         run: |
           python -m pip install -U pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev]" build
       - name: Lint
         run: ruff check .
       - name: Test
         run: pytest -q
+      - name: Build wheel and source distribution
+        run: python -m build
+      - name: Install wheel into an isolated target
+        run: |
+          python -m pip install --no-deps --target "$RUNNER_TEMP/scriptorium-wheel" dist/*.whl
+          PYTHONPATH="$RUNNER_TEMP/scriptorium-wheel" python -c "import scriptorium_worker; print(scriptorium_worker.__version__)"
