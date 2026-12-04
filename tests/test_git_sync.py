@@ -365,7 +365,13 @@ def test_untracked_non_vault_file_blocks_sync_without_modification(tmp_path: Pat
     assert result["status"] == "blocked_dirty"
     assert local_file.read_text(encoding="utf-8") == "must remain local\n"
     assert git(project, "rev-parse", "HEAD") == before_head
-    assert git(remote, "rev-parse", "--verify", "refs/heads/main") != ""
+    remote_head = subprocess.run(
+        ["git", "--git-dir", str(remote), "rev-parse", "--verify", "refs/heads/main"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert remote_head
 
 
 def test_ignored_file_collision_blocks_remote_fast_forward(tmp_path: Path) -> None:
