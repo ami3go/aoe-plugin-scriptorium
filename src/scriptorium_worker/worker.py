@@ -20,6 +20,7 @@ PLUGIN_ID = "dev.ami3go.scriptorium"
 COMMAND_PREFIX = f"plugin.{PLUGIN_ID}."
 JSONRPC_METHOD = "plugin.command.invoke"
 INK_ACTION_METHOD = "scriptorium.ink"
+INK_DAILY_ACTION_METHOD = "scriptorium.ink_daily"
 PANE_ID = "scriptorium_pane"
 MAX_CAPTURE_CHARS = 16_000
 _MISSING = object()
@@ -231,23 +232,41 @@ def _push_pane(host_rpc: Any, session_id: str, title: str, body: str) -> None:
 
 
 def _push_composer_capture(host_rpc: Any, session_id: str) -> None:
-    try:
-        host_rpc.call(
-            "ui.state.set",
+    actions = (
+        (
+            "scriptorium_capture",
             {
-                "slot": "composer-action",
-                "id": "scriptorium_capture",
-                "session_id": session_id,
-                "payload": {
-                    "label": "Ink to Scriptorium",
-                    "method": INK_ACTION_METHOD,
-                    "icon": "notebook-pen",
-                    "tooltip": "Save the current composer draft as a Markdown note",
-                },
+                "label": "Ink to Inbox",
+                "method": INK_ACTION_METHOD,
+                "icon": "notebook-pen",
+                "tooltip": "Save the current composer draft as a new note",
             },
-        )
-    except RpcFault:
-        host_rpc.stderr.write("Scriptorium could not publish the composer capture action\n")
+        ),
+        (
+            "scriptorium_daily_capture",
+            {
+                "label": "Append to Daily",
+                "method": INK_DAILY_ACTION_METHOD,
+                "icon": "calendar-plus",
+                "tooltip": "Append the current composer draft to today's Daily Scroll",
+            },
+        ),
+    )
+    for action_id, payload in actions:
+        try:
+            host_rpc.call(
+                "ui.state.set",
+                {
+                    "slot": "composer-action",
+                    "id": action_id,
+                    "session_id": session_id,
+                    "payload": payload,
+                },
+            )
+        except RpcFault:
+            host_rpc.stderr.write(
+                f"Scriptorium could not publish composer action {action_id}\n"
+            )
 
 
 def _daily_scroll(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -430,11 +449,14 @@ def process_request(
     params = request.get("params", {})
     if not isinstance(params, (dict, list)):
         return None if notification else _error(req_id, -32602, "Invalid params")
-    if method == INK_ACTION_METHOD:
+    if method in {INK_ACTION_METHOD, INK_DAILY_ACTION_METHOD}:
         if not isinstance(params, dict):
             return None if notification else _error(req_id, -32602, "Invalid params")
+        action_params = params
+        if method == INK_DAILY_ACTION_METHOD:
+            action_params = {**params, "target": "daily"}
         try:
-            result = _ink(_require_host(host_rpc), params)
+            result = _ink(_require_host(host_rpc), action_params)
         except RpcFault as fault:
             if notification:
                 if host_rpc is not None:
