@@ -13,6 +13,7 @@ capabilities = [
   "fs.write",
   "session.read",
   "session.transcript.read",
+  "composer.read",
 ]
 
 [[commands]]
@@ -78,6 +79,10 @@ slot = "pane"
 id = "scriptorium_pane"
 title = "Scriptorium"
 icon = "notebook-pen"
+
+[[ui]]
+slot = "composer-action"
+id = "scriptorium_capture"
 
 [runtime]
 kind = "command"
