@@ -158,7 +158,7 @@ remain unverified.
 - A per-repository lock serializes sync requests across worker processes.
 - The configured vault must be a child directory of the current Git repository.
 - Only regular, single-link Markdown files inside the vault are staged. Symlinks and hard-linked files are skipped.
-- A temporary Git index is based on the last synchronized commit (or the local branch head before the first sync). The user's real index and worktree are never reset, checked out, or staged by Scriptorium.
+- A temporary Git index is based on the last synchronized commit (or the local branch head before the first sync). The user's real index is never used for staging. The worker refuses to sync while user-staged or non-vault changes exist; after a successful sync, it refreshes the branch/index/worktree only when the guard proves that no unrelated user changes would be overwritten.
 - Commits use the repository's configured Git author identity. If absent, the fallback is Scriptorium / scriptorium@localhost.
 - Fetch/push use the current branch's configured upstream. No upstream means a local pending commit is retained. Network/authentication failures also retain a pending commit ref for the next explicit sync.
 - Non-conflicting remote changes are combined with a merge commit. If a Markdown note conflicts, both versions and the merge base are preserved under the repository Git common directory in scriptorium-sync/conflicts/. Pushes are blocked until the user chooses local or remote for every conflicted note.
