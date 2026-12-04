@@ -295,6 +295,49 @@ def _push_vault_pane(
                         "body": note.body[:40_000] or "_This note is empty._",
                         "resolved": False,
                     },
+                    *(
+                        [
+                            {
+                                "kind": "section",
+                                "title": "Context links",
+                                "children": [
+                                    {
+                                        "kind": "row",
+                                        "label": "Session",
+                                        "value": link.get("session_id", ""),
+                                        "icon": "terminal",
+                                    }
+                                    for link in note.metadata.get("context_links", [])
+                                    if isinstance(link, dict) and link.get("kind") == "session"
+                                    and isinstance(link.get("session_id"), str)
+                                ]
+                                + [
+                                    {
+                                        "kind": "row",
+                                        "label": f"Worktree: {link.get('name', 'project')}",
+                                        "value": str(link.get("fingerprint", "")),
+                                        "icon": "git-branch",
+                                    }
+                                    for link in note.metadata.get("context_links", [])
+                                    if isinstance(link, dict) and link.get("kind") == "worktree"
+                                ]
+                                + [
+                                    {
+                                        "kind": "row",
+                                        "label": "File",
+                                        "value": link.get("path", ""),
+                                        "icon": "file",
+                                    }
+                                    for link in note.metadata.get("context_links", [])
+                                    if isinstance(link, dict) and link.get("kind") == "file"
+                                    and isinstance(link.get("path"), str)
+                                ],
+                            }
+                        ]
+                        if isinstance(note.metadata.get("context_links"), list)
+                        and note.metadata.get("context_links")
+                        else []
+                    ),
                     {"kind": "divider"},
                     {
                         "kind": "action",
