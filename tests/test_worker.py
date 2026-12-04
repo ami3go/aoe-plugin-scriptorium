@@ -73,6 +73,11 @@ def _command(command_id: str, **params: Any) -> dict[str, Any]:
     }
 
 
+def _dispatch(host: FakeHost, command_id: str, **params: Any) -> dict[str, Any]:
+    payload = _command(command_id, **params)
+    return worker.dispatch_command(payload["command"], payload, host)
+
+
 def test_exact_host_command_namespace_is_required() -> None:
     with pytest.raises(worker.RpcFault) as exc:
         worker.dispatch_command("scriptorium.ink", {})
@@ -82,12 +87,10 @@ def test_exact_host_command_namespace_is_required() -> None:
 def test_ink_creates_durable_inbox_note(project: Path) -> None:
     host = FakeHost(project)
 
-    result = worker.dispatch_command(
-        _command(
-            "ink",
-            composer={"text": "Check the measured value\nand compare it."},
-        ),
+    result = _dispatch(
         host,
+        "ink",
+        composer={"text": "Check the measured value\nand compare it."},
     )
 
     assert result["ok"] is True
@@ -108,14 +111,8 @@ def test_ink_creates_durable_inbox_note(project: Path) -> None:
 def test_ink_appends_to_daily_scroll(project: Path) -> None:
     host = FakeHost(project)
 
-    first = worker.dispatch_command(
-        _command("ink", text="First capture", target="daily"),
-        host,
-    )
-    second = worker.dispatch_command(
-        _command("ink", text="Second capture", target="daily"),
-        host,
-    )
+    first = _dispatch(host, "ink", text="First capture", target="daily")
+    second = _dispatch(host, "ink", text="Second capture", target="daily")
 
     assert first["path"] == second["path"]
     with Vault(project / "notes") as vault:
@@ -127,7 +124,7 @@ def test_ink_appends_to_daily_scroll(project: Path) -> None:
 def test_daily_scroll_is_idempotent_and_pushes_pane(project: Path) -> None:
     host = FakeHost(project)
 
-    first = worker.dispatch_command(_command("daily_scroll"), host)
+    first = _dispatch(host, "daily_scroll")
     second = worker.dispatch_command(_command("daily_scroll"), host)
 
     assert first["path"] == second["path"]
@@ -150,7 +147,7 @@ def test_daily_scroll_is_idempotent_and_pushes_pane(project: Path) -> None:
 def test_save_reply_persists_agent_turn_and_is_idempotent(project: Path) -> None:
     host = FakeHost(project)
 
-    first = worker.dispatch_command(_command("save_reply"), host)
+    first = _dispatch(host, "save_reply")
     second = worker.dispatch_command(_command("save_reply"), host)
 
     assert first["duplicate"] is False
@@ -186,7 +183,7 @@ def test_session_vault_path_cannot_escape_project(project: Path, tmp_path: Path)
     host = FakeHost(project, vault_path="../outside")
 
     with pytest.raises(worker.RpcFault):
-        worker.dispatch_command(_command("ink", text="must not escape"), host)
+        _dispatch(host, "ink", text="must not escape")
     assert not outside.exists()
 
 
@@ -214,17 +211,17 @@ def test_archived_session_is_not_written(project: Path) -> None:
 
     host.call = archived_call  # type: ignore[method-assign]
     with pytest.raises(worker.RpcFault):
-        worker.dispatch_command(_command("ink", text="not saved"), host)
+        _dispatch(host, "ink", text="not saved")
 
 
 def test_ink_validates_payload_and_target(project: Path) -> None:
     host = FakeHost(project)
     with pytest.raises(worker.RpcFault):
-        worker.dispatch_command(_command("ink", text=" "), host)
+        _dispatch(host, "ink", text=" ")
     with pytest.raises(worker.RpcFault):
-        worker.dispatch_command(_command("ink", text="capture", target="unknown"), host)
+        _dispatch(host, "ink", text="capture", target="unknown")
     with pytest.raises(worker.RpcFault):
-        worker.dispatch_command(_command("ink", text="x" * 16_001), host)
+        _dispatch(host, "ink", text="x" * 16_001)
 
 
 def test_composer_action_method_captures_click_scoped_draft(project: Path) -> None:
@@ -245,7 +242,7 @@ def test_composer_action_method_captures_click_scoped_draft(project: Path) -> No
 def test_palette_ink_command_arms_composer_capture(project: Path) -> None:
     host = FakeHost(project)
 
-    result = worker.dispatch_command(_command("ink"), host)
+    result = _dispatch(host, "ink")
 
     assert result == {"ok": True, "action": "ink_ready"}
     assert any(
@@ -392,7 +389,7 @@ def test_same_turn_id_in_another_session_is_not_treated_as_duplicate(project: Pa
     with Vault(project / "notes") as vault:
         vault.create_note(old_note, folder="scrolls")
 
-    result = worker.dispatch_command(_command("save_reply"), host)
+    result = _dispatch(host, "save_reply")
 
     assert result["duplicate"] is False
     with Vault(project / "notes") as vault:
