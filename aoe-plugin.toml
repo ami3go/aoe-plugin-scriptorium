@@ -3,7 +3,7 @@ name = "Scriptorium"
 version = "0.1.0"
 api_version = 33
 aoe_version = ">=1.11.0, <2.0.0"
-description = "Right-side note scriptorium for Agent of Empires: Obsidian-compatible, git-synced Markdown notes per session/project."
+description = "Session-linked Markdown notes for Agent of Empires, with an Obsidian-compatible project vault."
 
 # Worker filesystem access is limited to the configured per-project vault.
 # Transcript access is explicit because Save Agent Reply reads the last turn.
@@ -53,26 +53,6 @@ description = "Vault directory, relative to the selected project/worktree root."
 type = "string"
 default = "notes"
 per_project = true
-
-[[settings]]
-key = "auto_commit"
-label = "Commit and push note changes automatically"
-type = "bool"
-default = true
-
-[[settings]]
-key = "pull_interval_seconds"
-label = "Git fetch interval (seconds)"
-type = "integer"
-default = 120
-min = 0
-max = 86400
-
-[[settings]]
-key = "daily_note_format"
-label = "Daily note path format"
-type = "string"
-default = "daily/YYYY-MM-DD.md"
 
 [[ui]]
 slot = "pane"
