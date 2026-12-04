@@ -555,7 +555,10 @@ def test_pane_open_note_and_back_actions_render_selected_note(project: Path) -> 
         for method, params in host.calls
         if method == "ui.state.set" and params.get("slot") == "pane"
     ][-1]
-    assert any(block.get("title", "").startswith("Notes and Agent Replies") for block in pane["blocks"])
+    assert any(
+        block.get("title", "").startswith("Notes and Agent Replies")
+        for block in pane["blocks"]
+    )
 
 
 
