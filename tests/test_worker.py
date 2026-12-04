@@ -255,7 +255,7 @@ def test_palette_ink_command_arms_composer_capture(project: Path) -> None:
 
     result = _dispatch(host, "ink")
 
-    assert result == {"ok": True, "action": "ink_ready"}
+    assert result == {"ok": True, "action": "list_notes", "count": 0}
     assert any(
         params.get("slot") == "composer-action"
         for method, params in host.calls
@@ -338,9 +338,15 @@ def test_lifecycle_created_publishes_composer_action(project: Path) -> None:
     }
 
     assert worker.process_request(request, host) is None
-    assert [params["id"] for method, params in host.calls if method == "ui.state.set"] == [
+    assert [
+        params["id"]
+        for method, params in host.calls
+        if method == "ui.state.set" and params.get("slot") == "composer-action"
+    ] == [
         "scriptorium_capture",
         "scriptorium_daily_capture",
+        "scriptorium_replace_note",
+        "scriptorium_append_note",
     ]
 
 
