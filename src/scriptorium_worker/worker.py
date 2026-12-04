@@ -19,6 +19,7 @@ from .vault import Note, Vault, VaultConflict, VaultError, VaultNotFound
 PLUGIN_ID = "dev.ami3go.scriptorium"
 COMMAND_PREFIX = f"plugin.{PLUGIN_ID}."
 JSONRPC_METHOD = "plugin.command.invoke"
+INK_ACTION_METHOD = "scriptorium.ink"
 PANE_ID = "scriptorium_pane"
 MAX_CAPTURE_CHARS = 16_000
 _MISSING = object()
@@ -239,7 +240,7 @@ def _push_composer_capture(host_rpc: Any, session_id: str) -> None:
                 "session_id": session_id,
                 "payload": {
                     "label": "Ink to Scriptorium",
-                    "method": "ink",
+                    "method": INK_ACTION_METHOD,
                     "icon": "notebook-pen",
                     "tooltip": "Save the current composer draft as a Markdown note",
                 },
@@ -368,7 +369,10 @@ def dispatch_command(
     if command_id in {"open", "daily_scroll"}:
         return _daily_scroll(_require_host(host_rpc), params)
     if command_id == "ink":
-        return _ink(_require_host(host_rpc), params)
+        if "text" in params or "composer" in params:
+            return _ink(_require_host(host_rpc), params)
+        _push_composer_capture(_require_host(host_rpc), params.get("session_id"))
+        return {"ok": True, "action": "ink_ready"}
     if command_id == "save_reply":
         return _save_reply(_require_host(host_rpc), params)
     if command_id == "link_context":
@@ -419,6 +423,23 @@ def process_request(
     params = request.get("params", {})
     if not isinstance(params, (dict, list)):
         return None if notification else _error(req_id, -32602, "Invalid params")
+    if method == INK_ACTION_METHOD:
+        if not isinstance(params, dict):
+            return None if notification else _error(req_id, -32602, "Invalid params")
+        try:
+            result = _ink(_require_host(host_rpc), params)
+        except RpcFault as fault:
+            if notification:
+                if host_rpc is not None:
+                    host_rpc.stderr.write(f"Scriptorium capture rejected: {fault.message}\n")
+                return None
+            return _error(req_id, fault.code, fault.message)
+        except Exception as exc:  # noqa: BLE001 - contain action failures
+            if host_rpc is not None:
+                host_rpc.stderr.write(f"Unhandled Scriptorium action failure ({type(exc).__name__})\n")
+            return None if notification else _error(req_id, -32603, "Internal error")
+        return None if notification else _result(req_id, result)
+
     if method == "session.lifecycle.changed" and notification:
         if (
             host_rpc is not None
