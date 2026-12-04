@@ -355,6 +355,17 @@ def test_lifecycle_notification_without_host_does_not_crash() -> None:
 def test_manifest_declares_required_grants_and_ui_slots() -> None:
     manifest = tomllib.loads((ROOT / "aoe-plugin.toml").read_text(encoding="utf-8"))
 
+    assert manifest["api_version"] == 33
+    assert manifest["aoe_version"] == ">=1.26.0, <2.0.0"
+    assert manifest["runtime"]["command"] == [
+        ".aoe-build/venv/bin/python",
+        "-m",
+        "scriptorium_worker",
+    ]
+    assert [step["command"] for step in manifest["runtime"]["build"]] == [
+        ["python3", "-m", "venv", ".aoe-build/venv"],
+        [".aoe-build/venv/bin/python", "-m", "pip", "install", "."],
+    ]
     assert set(manifest["capabilities"]) == {
         "runtime.worker",
         "fs.read",
