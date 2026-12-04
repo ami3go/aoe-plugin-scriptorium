@@ -33,5 +33,5 @@ jobs:
         run: |
           python3 -m venv .aoe-build/venv
           .aoe-build/venv/bin/python -m pip install .
-          response="$(printf '%s\\n' '{"jsonrpc":"2.0","id":1,"method":"plugin.dev.ami3go.scriptorium.unknown","params":{}}' | .aoe-build/venv/bin/python -m scriptorium_worker)"
-          printf '%s\\n' "$response" | .aoe-build/venv/bin/python -c 'import json,sys; message=json.loads(sys.stdin.readline()); assert message["error"]["code"] == -32601'
+          response="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"plugin.dev.ami3go.scriptorium.unknown","params":{}}' | .aoe-build/venv/bin/python -m scriptorium_worker)"
+          printf '%s\n' "$response" | .aoe-build/venv/bin/python -c 'import json,sys; message=json.loads(sys.stdin.readline()); assert message["error"]["code"] == -32601'
