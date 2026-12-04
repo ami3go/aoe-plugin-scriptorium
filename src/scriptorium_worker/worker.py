@@ -835,6 +835,37 @@ def process_request(
     params = request.get("params", {})
     if not isinstance(params, (dict, list)):
         return None if notification else _error(req_id, -32602, "Invalid params")
+    if method in {
+        OPEN_NOTE_METHOD,
+        LIST_NOTES_METHOD,
+        SYNC_ACTION_METHOD,
+        RESOLVE_CONFLICT_ACTION_METHOD,
+    }:
+        if not isinstance(params, dict):
+            return None if notification else _error(req_id, -32602, "Invalid params")
+        try:
+            if method == OPEN_NOTE_METHOD:
+                result = _open_note(_require_host(host_rpc), params)
+            elif method == LIST_NOTES_METHOD:
+                result = _list_notes(_require_host(host_rpc), params)
+            elif method == SYNC_ACTION_METHOD:
+                result = _sync_now(_require_host(host_rpc), params)
+            else:
+                result = _resolve_note_conflict(_require_host(host_rpc), params)
+        except RpcFault as fault:
+            if notification:
+                if host_rpc is not None:
+                    host_rpc.stderr.write(f"Scriptorium pane action rejected: {fault.message}\\n")
+                return None
+            return _error(req_id, fault.code, fault.message)
+        except Exception as exc:  # noqa: BLE001 - contain pane action failures
+            if host_rpc is not None:
+                host_rpc.stderr.write(
+                    f"Unhandled Scriptorium pane action failure ({type(exc).__name__})\\n"
+                )
+            return None if notification else _error(req_id, -32603, "Internal error")
+        return None if notification else _result(req_id, result)
+
     if method in {INK_ACTION_METHOD, INK_DAILY_ACTION_METHOD}:
         if not isinstance(params, dict):
             return None if notification else _error(req_id, -32602, "Invalid params")
