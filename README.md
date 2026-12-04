@@ -89,6 +89,7 @@ The manifest requests:
 - `session.read` to resolve the active session's project/worktree path and attach the capture action to new/restored sessions.
 - `session.transcript.read` to read the latest completed structured-agent turn when Save Agent Reply is explicitly invoked.
 - `composer.read` to read a click-scoped ACP composer snapshot only when the user presses Ink.
+- `net` for Git fetch/push to the configured upstream. Git is invoked with argument arrays; no shell command string is evaluated.
 
 **Grant scope matters:** AoE's filesystem grants are process-wide, not restricted to the configured vault directory. Scriptorium's path validation and vault engine confine its own file operations to the selected project vault, but the manifest grant itself is broader. Similarly, `session.read` and `session.transcript.read` are host-level capabilities with wider reach than the one active session the commands normally use.
 
