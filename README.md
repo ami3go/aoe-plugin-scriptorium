@@ -134,7 +134,7 @@ pre-create this directory. For a local editable development environment, use:
     pytest -q
     ruff check .
 
-The CI workflow also builds wheel/sdist artifacts and performs an isolated wheel import check.
+The CI workflow also builds wheel/sdist artifacts, performs an isolated wheel import check, and executes the exact two manifest runtime.build commands in a clean .aoe-build/venv before launching the worker through python -m scriptorium_worker.
 
 ## Release verification status
 
