@@ -169,11 +169,14 @@ def _session_and_vault(host_rpc: Any, session_id: Any) -> tuple[dict[str, Any], 
     ):
         raise RpcFault(-32603, "Configured vault path is invalid")
 
+    raw_parts = configured_path.split("/")
     relative = PurePosixPath(configured_path)
-    if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
-        raise RpcFault(-32603, "Vault path must be relative to the project")
-    if relative.parts and ":" in relative.parts[0]:
-        raise RpcFault(-32603, "Vault path must be relative to the project")
+    if (
+        relative.is_absolute()
+        or any(part in {"", ".", ".."} for part in raw_parts)
+        or (raw_parts and ":" in raw_parts[0])
+    ):
+        raise RpcFault(-32603, "Vault path must be a clean relative project path")
 
     candidate = (project_root / Path(*relative.parts)).resolve(strict=False)
     if not candidate.is_relative_to(project_root):
@@ -226,6 +229,26 @@ def _push_pane(host_rpc: Any, session_id: str, title: str, body: str) -> None:
         host_rpc.stderr.write("Scriptorium saved the note, but the pane could not refresh\n")
 
 
+def _push_composer_capture(host_rpc: Any, session_id: str) -> None:
+    try:
+        host_rpc.call(
+            "ui.state.set",
+            {
+                "slot": "composer-action",
+                "id": "scriptorium_capture",
+                "session_id": session_id,
+                "payload": {
+                    "label": "Ink to Scriptorium",
+                    "method": "ink",
+                    "icon": "notebook-pen",
+                    "tooltip": "Save the current composer draft as a Markdown note",
+                },
+            },
+        )
+    except RpcFault:
+        host_rpc.stderr.write("Scriptorium could not publish the composer capture action\n")
+
+
 def _daily_scroll(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     session_id = params.get("session_id")
     _, vault = _session_and_vault(host_rpc, session_id)
@@ -233,6 +256,7 @@ def _daily_scroll(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
         day = datetime.now().astimezone().date().isoformat()
         path, note = _daily_note(vault, day)
         _push_pane(host_rpc, session_id, note.title, note.body)
+        _push_composer_capture(host_rpc, session_id)
         return {"ok": True, "action": "daily_scroll", "path": path, "note_id": note.id}
     finally:
         vault.close()
@@ -241,6 +265,9 @@ def _daily_scroll(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
 def _ink(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     session_id = params.get("session_id")
     text = params.get("text")
+    if text is None:
+        composer = params.get("composer")
+        text = composer.get("text") if isinstance(composer, dict) else None
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_CAPTURE_CHARS:
         raise RpcFault(-32602, "Ink requires non-empty text of at most 16000 characters")
     if "\x00" in text:
@@ -270,6 +297,7 @@ def _ink(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
             path = vault.create_note(note, folder="inbox")
 
         _push_pane(host_rpc, session_id, note.title, note.body)
+        _push_composer_capture(host_rpc, session_id)
         return {"ok": True, "action": "ink", "path": path, "note_id": note.id}
     finally:
         vault.close()
@@ -300,6 +328,7 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
                 continue
             if existing.metadata.get("turn_id") == turn_id:
                 _push_pane(host_rpc, session_id, existing.title, existing.body)
+                _push_composer_capture(host_rpc, session_id)
                 return {"ok": True, "action": "save_reply", "path": path, "duplicate": True}
 
         ended_at = turn.get("at")
@@ -318,6 +347,7 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
         note.metadata["mid_turn"] = bool(turn.get("mid_turn", False))
         path = vault.create_note(note, folder="scrolls")
         _push_pane(host_rpc, session_id, note.title, note.body)
+        _push_composer_capture(host_rpc, session_id)
         return {"ok": True, "action": "save_reply", "path": path, "duplicate": False}
     finally:
         vault.close()
@@ -389,6 +419,14 @@ def process_request(
     params = request.get("params", {})
     if not isinstance(params, (dict, list)):
         return None if notification else _error(req_id, -32602, "Invalid params")
+    if method == "session.lifecycle.changed" and notification:
+        if isinstance(params, dict) and params.get("kind") in {
+            "created", "unarchived", "restored", "workspace_changed"
+        }:
+            session_id = params.get("session_id")
+            if isinstance(session_id, str) and session_id:
+                _push_composer_capture(_require_host(host_rpc), session_id)
+        return None
     if method != JSONRPC_METHOD:
         return None if notification else _error(req_id, -32601, "Method not found")
     if not isinstance(params, dict):
