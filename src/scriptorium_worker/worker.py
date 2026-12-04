@@ -331,7 +331,10 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
                 existing = vault.read_note(path)
             except VaultError:
                 continue
-            if existing.metadata.get("turn_id") == turn_id:
+            if (
+                existing.metadata.get("turn_id") == turn_id
+                and existing.metadata.get("session") == session_id
+            ):
                 _push_pane(host_rpc, session_id, existing.title, existing.body)
                 _push_composer_capture(host_rpc, session_id)
                 return {"ok": True, "action": "save_reply", "path": path, "duplicate": True}
