@@ -16,12 +16,29 @@ a live AoE daemon or interactive UI test.
 - [ ] Manifest parses on the minimum supported AoE version.
 - [ ] Runtime build commands work from a clean checkout and do not depend on the local venv.
 
+## Install commands
+
+Run these commands from a machine with an API-33-capable AoE build (the 1.26.1 nightly line or later). Replace the local path with the checkout directory.
+
+```bash
+aoe plugin install --dev /absolute/path/to/aoe-plugin-scriptorium
+aoe plugin list
+aoe plugin info dev.ami3go.scriptorium
+aoe plugin logs dev.ami3go.scriptorium
+```
+
+Approve only the capabilities listed in `aoe-plugin.toml`. Do not use `--yes` for the first install; review the requested grants interactively. To remove the development install after testing:
+
+```bash
+aoe plugin uninstall dev.ami3go.scriptorium
+```
+
 ## AoE host smoke test
 
 Record the exact AoE version, OS, Python version, plugin commit, install source, and granted
 capabilities before testing.
 
-- [ ] Install the plugin from a local checkout using the documented AoE plugin install flow.
+- [ ] Install the plugin from a local checkout using the exact commands above; record the approved capability set.
 - [ ] Confirm the manifest validates and the worker starts.
 - [ ] Confirm worker shutdown on daemon stop and plugin disable.
 - [ ] Open today's Daily Scroll and confirm repeated opens preserve content.
