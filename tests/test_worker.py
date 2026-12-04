@@ -78,7 +78,10 @@ def test_ink_creates_durable_inbox_note(project: Path) -> None:
     host = FakeHost(project)
 
     result = worker.dispatch_command(
-        _command("ink", text="Check the measured value\nand compare it."),
+        _command(
+            "ink",
+            composer={"text": "Check the measured value\nand compare it."},
+        ),
         host,
     )
 
@@ -125,11 +128,17 @@ def test_daily_scroll_is_idempotent_and_pushes_pane(project: Path) -> None:
     with Vault(project / "notes") as vault:
         note = vault.read_note(first["path"])
     assert note.title.startswith("Daily Scroll — ")
-    assert len([name for name in vault.list_markdown() if name.startswith("daily/")]) == 1
-    pane_calls = [params for method, params in host.calls if method == "ui.state.set"]
-    assert pane_calls[-1]["slot"] == "pane"
-    assert pane_calls[-1]["id"] == worker.PANE_ID
-    assert pane_calls[-1]["session_id"] == "session-1"
+    with Vault(project / "notes") as vault:
+        assert len([name for name in vault.list_markdown() if name.startswith("daily/")]) == 1
+    ui_calls = [params for method, params in host.calls if method == "ui.state.set"]
+    pane_call = next(params for params in ui_calls if params["slot"] == "pane")
+    capture_call = next(
+        params for params in ui_calls if params["slot"] == "composer-action"
+    )
+    assert pane_call["id"] == worker.PANE_ID
+    assert pane_call["session_id"] == "session-1"
+    assert capture_call["id"] == "scriptorium_capture"
+    assert capture_call["payload"]["method"] == "ink"
 
 
 def test_save_reply_persists_agent_turn_and_is_idempotent(project: Path) -> None:
@@ -189,8 +198,10 @@ def test_session_vault_symlink_cannot_escape_project(project: Path, tmp_path: Pa
 def test_archived_session_is_not_written(project: Path) -> None:
     host = FakeHost(project)
 
+    original_call = host.call
+
     def archived_call(method: str, params: dict[str, Any]) -> dict[str, Any]:
-        result = host.call(method, params)
+        result = original_call(method, params)
         if method == "sessions.list":
             result["sessions"][0]["archived"] = True
         return result
@@ -273,3 +284,40 @@ def test_unknown_rpc_method_returns_method_not_found() -> None:
 def test_malformed_json_constant_is_rejected() -> None:
     with pytest.raises(ValueError):
         json.loads('{"value": NaN}', parse_constant=worker._reject_json_constant)
+
+
+
+def test_lifecycle_created_publishes_composer_action(project: Path) -> None:
+    host = FakeHost(project)
+    request = {
+        "jsonrpc": "2.0",
+        "method": "session.lifecycle.changed",
+        "params": {"session_id": "session-1", "kind": "created"},
+    }
+
+    assert worker.process_request(request, host) is None
+    assert host.calls == [
+        (
+            "ui.state.set",
+            {
+                "slot": "composer-action",
+                "id": "scriptorium_capture",
+                "session_id": "session-1",
+                "payload": {
+                    "label": "Ink to Scriptorium",
+                    "method": "ink",
+                    "icon": "notebook-pen",
+                    "tooltip": "Save the current composer draft as a Markdown note",
+                },
+            },
+        )
+    ]
+
+
+def test_lifecycle_notification_without_host_does_not_crash() -> None:
+    request = {
+        "jsonrpc": "2.0",
+        "method": "session.lifecycle.changed",
+        "params": {"session_id": "session-1", "kind": "created"},
+    }
+    assert worker.process_request(request) is None
