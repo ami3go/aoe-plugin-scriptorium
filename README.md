@@ -94,7 +94,7 @@ The manifest requests:
 
 **Grant scope matters:** AoE's filesystem grants are process-wide, not restricted to the configured vault directory. Scriptorium's path validation and vault engine confine its own file operations to the selected project vault, but the manifest grant itself is broader. Similarly, `session.read` and `session.transcript.read` are host-level capabilities with wider reach than the one active session the commands normally use.
 
-The worker does not poll or continuously read composer contents. Transcript access is used only by Save Agent Reply. The vault storage engine remains independent of Git; a separate Git sync module invokes the Git executable only when Sync Now or conflict resolution is explicitly requested. It uses a private index and does not reset or stage the user's real index.
+The worker does not poll or continuously read composer contents. Transcript access is used only by Save Agent Reply. The vault storage engine remains independent of Git; a separate Git sync module invokes the Git executable only when Sync Now or conflict resolution is explicitly requested. It uses a private index and never stages through the user's real index. After a successful sync, it may refresh the local branch/index/worktree with reset --hard, but only after the dirty-worktree guard proves there are no unrelated or staged user changes.
 
 ## Development
 
@@ -157,13 +157,13 @@ remain unverified.
 - Sync is explicit: it runs only from the Sync Now command or after the final conflict choice.
 - A per-repository lock serializes sync requests across worker processes.
 - The configured vault must be a child directory of the current Git repository.
-- Only regular, single-link Markdown files inside the vault are staged. Symlinks and hard-linked files are skipped.
+- Only regular, single-link Markdown files inside the vault are staged. If symlinks, hard links, unsupported files, or ignored files are present in the vault, sync is blocked rather than silently skipping them.
 - A temporary Git index is based on the last synchronized commit (or the local branch head before the first sync). The user's real index is never used for staging. The worker refuses to sync while user-staged or non-vault changes exist; after a successful sync, it refreshes the branch/index/worktree only when the guard proves that no unrelated user changes would be overwritten.
 - Commits use the repository's configured Git author identity. If absent, the fallback is Scriptorium / scriptorium@localhost.
 - Fetch/push use the current branch's configured upstream. No upstream means a local pending commit is retained. Network/authentication failures also retain a pending commit ref for the next explicit sync.
 - Non-conflicting remote changes are combined with a merge commit. If a Markdown note conflicts, both versions and the merge base are preserved under the repository Git common directory in scriptorium-sync/conflicts/. Pushes are blocked until the user chooses local or remote for every conflicted note.
 - Conflict resolution never performs a textual or semantic merge. Choosing a version writes that exact saved UTF-8 note back into the vault, then sync retries against the remote tip.
-- The plugin does not automatically update the checked-out branch or working tree from remote changes. If the upstream is ahead and the vault has no local changes, Sync Now reports remote_ahead; update the worktree using the user's normal Git workflow, then sync again.
+- If the upstream is ahead and the local worktree is clean under the guard, Sync Now fast-forwards the local branch and worktree. If the local branch has diverged, it reports branch_diverged and leaves the branch untouched.
 - Git hooks are disabled for Scriptorium's Git invocations. Git credentials and transport remain governed by the user's existing Git configuration. Review repository remotes and credential helpers as trusted local configuration.
 
 The sync engine commits Markdown notes only. Non-Markdown attachments are not synchronized until attachment import and ownership rules are implemented.
