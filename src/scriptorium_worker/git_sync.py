@@ -254,6 +254,30 @@ def _reset_conflicts_with_ignored_files(repo: Path, commit: str) -> list[str]:
     return sorted(ignored & target_paths)
 
 
+
+
+def _safe_reset(
+    repo: Path,
+    vault: Path,
+    vault_rel: str,
+    commit: str,
+) -> str | None:
+    guard = _working_tree_guard(repo, vault, vault_rel)
+    if guard:
+        return guard
+    collisions = _reset_conflicts_with_ignored_files(repo, commit)
+    if collisions:
+        return (
+            "Ignored files would be overwritten by the Git refresh: "
+            + ", ".join(collisions[:10])
+        )
+    try:
+        _git(repo, ["reset", "--hard", commit])
+    except GitSyncError as exc:
+        return str(exc)
+    return None
+
+
 def _branch_info(repo: Path) -> tuple[str, str | None, str | None]:
     branch_result = _git(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"], check=False)
     if branch_result.returncode:
@@ -664,15 +688,13 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
             }
 
         if pending and _is_ancestor(repo, pending, remote_commit):
-            ignored_collisions = _reset_conflicts_with_ignored_files(repo, remote_commit)
-            if ignored_collisions:
+            reset_error = _safe_reset(repo, vault, vault_rel, remote_commit)
+            if reset_error:
                 return {
                     "status": "blocked_dirty",
                     "pending": True,
-                    "message": "Ignored files would be overwritten by the upstream refresh: "
-                    + ", ".join(ignored_collisions[:10]),
+                    "message": reset_error,
                 }
-            _git(repo, ["reset", "--hard", remote_commit])
             _update_pending(repo, pending_ref, None)
             _update_pending(repo, synced_ref, remote_commit)
             return {
@@ -699,19 +721,13 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
             pending = _snapshot_commit(repo, vault, vault_rel, base, sync_dir)
             if pending is None:
                 if head != remote_commit:
-                    ignored_collisions = _reset_conflicts_with_ignored_files(
-                        repo, remote_commit
-                    )
-                    if ignored_collisions:
+                    reset_error = _safe_reset(repo, vault, vault_rel, remote_commit)
+                    if reset_error:
                         return {
                             "status": "blocked_dirty",
                             "pending": False,
-                            "message": (
-                                "Ignored files would be overwritten by the upstream refresh: "
-                                + ", ".join(ignored_collisions[:10])
-                            ),
+                            "message": reset_error,
                         }
-                    _git(repo, ["reset", "--hard", remote_commit])
                     _update_pending(repo, synced_ref, remote_commit)
                     return {
                         "status": "fast_forwarded",
@@ -750,16 +766,15 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
                 )
                 _update_pending(repo, pending_ref, None)
                 _update_pending(repo, synced_ref, merged)
-                try:
-                    _git(repo, ["reset", "--hard", merged])
-                except GitSyncError:
+                reset_error = _safe_reset(repo, vault, vault_rel, merged)
+                if reset_error:
                     return {
                         "status": "synced_refresh_failed",
                         "pending": False,
                         "commit": merged,
                         "message": (
-                            "Remote sync succeeded, but the local worktree could not be "
-                            "refreshed. Resolve local filesystem permissions, then run Sync Now again."
+                            "Remote sync succeeded, but the local worktree was not refreshed: "
+                            + reset_error
                         ),
                     }
                 return {
