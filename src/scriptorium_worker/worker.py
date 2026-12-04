@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, TextIO
 
 from .git_sync import GitSyncError, resolve_conflict, sync_vault
+from .index import NoteIndex
 from .vault import Note, Vault, VaultConflict, VaultError, VaultNotFound
 
 PLUGIN_ID = "dev.ami3go.scriptorium"
@@ -24,6 +25,7 @@ JSONRPC_METHOD = "plugin.command.invoke"
 INK_ACTION_METHOD = "scriptorium.ink"
 INK_DAILY_ACTION_METHOD = "scriptorium.ink_daily"
 OPEN_NOTE_METHOD = "scriptorium.open_note"
+SEARCH_NOTES_METHOD = "scriptorium.search_notes"
 LIST_NOTES_METHOD = "scriptorium.list_notes"
 SYNC_ACTION_METHOD = "scriptorium.sync_now"
 RESOLVE_CONFLICT_ACTION_METHOD = "scriptorium.resolve_conflict"
@@ -338,6 +340,69 @@ def _push_vault_pane(
                         and note.metadata.get("context_links")
                         else []
                     ),
+            index = NoteIndex.build(vault)
+            indexed_note = next(
+                (item for item in index.notes if item.path == selected_path),
+                None,
+            )
+            if indexed_note is not None and indexed_note.tags:
+                blocks.append(
+                    {
+                        "kind": "section",
+                        "title": "Tags",
+                        "children": [
+                            {
+                                "kind": "row",
+                                "label": f"#{tag}",
+                                "icon": "tag",
+                                "method": SEARCH_NOTES_METHOD,
+                                "params": {"tag": tag},
+                            }
+                            for tag in sorted(indexed_note.tags)
+                        ],
+                    }
+                )
+            if indexed_note is not None and indexed_note.links:
+                link_children: list[dict[str, Any]] = []
+                for link in indexed_note.links:
+                    state, candidates = index.resolve_wikilink(link.target)
+                    label = link.alias or link.target
+                    if state == "resolved":
+                        link_children.append(
+                            {
+                                "kind": "row",
+                                "label": label,
+                                "sublabel": candidates[0],
+                                "icon": "link",
+                                "method": OPEN_NOTE_METHOD,
+                                "params": {"path": candidates[0]},
+                            }
+                        )
+                    elif state == "ambiguous":
+                        link_children.append(
+                            {"kind": "note", "tone": "warn", "text": f"Ambiguous link: {link.target}"}
+                        )
+                        link_children.extend(
+                            {
+                                "kind": "row",
+                                "label": candidate,
+                                "icon": "file-text",
+                                "method": OPEN_NOTE_METHOD,
+                                "params": {"path": candidate},
+                            }
+                            for candidate in candidates
+                        )
+                    else:
+                        link_children.append(
+                            {"kind": "note", "tone": "warn", "text": f"Unresolved link: [[{link.target}]]"}
+                        )
+                blocks.append(
+                    {
+                        "kind": "section",
+                        "title": "Wikilinks",
+                        "children": link_children,
+                    }
+                )
                     {"kind": "divider"},
                     {
                         "kind": "action",
@@ -726,6 +791,72 @@ def _link_context(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
         vault.close()
 
 
+
+
+def _search_notes(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    query = params.get("query", "")
+    tag = params.get("tag")
+    if not isinstance(query, str) or (tag is not None and not isinstance(tag, str)):
+        raise RpcFault(-32602, "Search query and tag must be text")
+    if not query.strip() and not (isinstance(tag, str) and tag.strip()):
+        raise RpcFault(-32602, "Search requires a query or tag")
+    _, vault = _session_and_vault(host_rpc, session_id)
+    try:
+        index = NoteIndex.build(vault)
+        matches = index.search(query, tag=tag)
+        blocks: list[dict[str, Any]] = [
+            {"kind": "heading", "text": "Search results"},
+            {
+                "kind": "note",
+                "text": f"{len(matches)} result(s) for {query or '#' + str(tag)}",
+            },
+            {
+                "kind": "action",
+                "label": "All notes",
+                "icon": "arrow-left",
+                "method": LIST_NOTES_METHOD,
+            },
+        ]
+        if matches:
+            blocks.append(
+                {
+                    "kind": "section",
+                    "title": "Matches",
+                    "children": [
+                        {
+                            "kind": "row",
+                            "label": item.note.title,
+                            "sublabel": item.path,
+                            "icon": "file-text",
+                            "method": OPEN_NOTE_METHOD,
+                            "params": {"path": item.path},
+                        }
+                        for item in matches[:100]
+                    ],
+                }
+            )
+        else:
+            blocks.append({"kind": "note", "text": "No matching notes."})
+        host_rpc.call(
+            "ui.state.set",
+            {
+                "slot": "pane",
+                "id": PANE_ID,
+                "session_id": session_id,
+                "payload": {
+                    "title": "Scriptorium",
+                    "default_location": "right",
+                    "icon": "notebook-pen",
+                    "blocks": blocks,
+                },
+            },
+        )
+        return {"ok": True, "action": "search_notes", "count": len(matches)}
+    finally:
+        vault.close()
+
+
 def _sync_now(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     session_id = params.get("session_id")
     session, vault = _session_and_vault(host_rpc, session_id)
@@ -876,6 +1007,7 @@ def process_request(
         return None if notification else _error(req_id, -32602, "Invalid params")
     if method in {
         OPEN_NOTE_METHOD,
+        SEARCH_NOTES_METHOD,
         LIST_NOTES_METHOD,
         SYNC_ACTION_METHOD,
         RESOLVE_CONFLICT_ACTION_METHOD,
@@ -885,6 +1017,8 @@ def process_request(
         try:
             if method == OPEN_NOTE_METHOD:
                 result = _open_note(_require_host(host_rpc), params)
+            elif method == SEARCH_NOTES_METHOD:
+                result = _search_notes(_require_host(host_rpc), params)
             elif method == LIST_NOTES_METHOD:
                 result = _list_notes(_require_host(host_rpc), params)
             elif method == SYNC_ACTION_METHOD:
