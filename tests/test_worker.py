@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from scriptorium_worker import worker
-from scriptorium_worker.vault import Vault
+from scriptorium_worker.vault import Note, Vault
 
 tomllib = importlib.import_module("tomllib" if sys.version_info >= (3, 11) else "tomli")
 ROOT = Path(__file__).resolve().parents[1]
@@ -377,3 +377,23 @@ def test_manifest_declares_required_grants_and_ui_slots() -> None:
         item for item in manifest["settings"] if item["key"] == "vault_path"
     )
     assert vault_setting["per_project"] is True
+
+
+
+def test_same_turn_id_in_another_session_is_not_treated_as_duplicate(project: Path) -> None:
+    host = FakeHost(project)
+    old_note = Note.create(
+        "Other session reply",
+        "Different session",
+        source="agent",
+        session_id="session-other",
+    )
+    old_note.metadata["turn_id"] = "turn-001"
+    with Vault(project / "notes") as vault:
+        vault.create_note(old_note, folder="scrolls")
+
+    result = worker.dispatch_command(_command("save_reply"), host)
+
+    assert result["duplicate"] is False
+    with Vault(project / "notes") as vault:
+        assert len(vault.list_markdown()) == 2
