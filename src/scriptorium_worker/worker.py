@@ -9,7 +9,6 @@ diagnostics are written to stderr.
 from __future__ import annotations
 
 import json
-import logging
 import math
 import sys
 from typing import Any
@@ -18,7 +17,6 @@ PLUGIN_ID = "dev.ami3go.scriptorium"
 COMMAND_PREFIX = f"plugin.{PLUGIN_ID}."
 JSONRPC_METHOD = "plugin.command.invoke"
 
-_LOG = logging.getLogger("scriptorium_worker")
 _MISSING = object()
 
 # Keep this set in sync with [[commands]] in aoe-plugin.toml.
@@ -154,10 +152,9 @@ def process_request(request: Any) -> dict[str, Any] | list[dict[str, Any]] | Non
     except RpcFault as fault:
         return None if notification else _error(req_id, fault.code, fault.message)
     except Exception as exc:  # defensive process boundary; never expose details
-        _LOG.error(
-            "Unhandled worker failure for RPC method %s (%s)",
-            method,
-            type(exc).__name__,
+        print(
+            f"Unhandled worker failure for RPC method {method} ({type(exc).__name__})",
+            file=sys.stderr,
         )
         return None if notification else _error(req_id, -32603, "Internal error")
 
@@ -170,7 +167,6 @@ def _reject_json_constant(value: str) -> None:
 
 def main() -> int:
     """Run the newline-delimited JSON-RPC stdio loop."""
-    logging.basicConfig(stream=sys.stderr, level=logging.ERROR)
     for line in sys.stdin:
         if not line.strip():
             continue
