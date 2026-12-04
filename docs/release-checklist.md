@@ -11,6 +11,8 @@ a live AoE daemon or interactive UI test.
       Markdown-index tests.
 - [ ] Wheel and source distribution build successfully.
 - [ ] The built wheel imports from an isolated target directory.
+- [ ] Git sync tests pass with temporary bare remotes, without external network access.
+- [ ] A test confirms user-staged non-vault changes remain untouched.
 - [ ] Manifest parses on the minimum supported AoE version.
 - [ ] Runtime build commands work from a clean checkout and do not depend on the local venv.
 
@@ -31,6 +33,11 @@ capabilities before testing.
 - [ ] Confirm the pane renders in the web dashboard and TUI; record differences.
 - [ ] Confirm web Markdown sanitization and TUI plain-text fallback.
 - [ ] Confirm plugin disable/re-enable and update behavior.
+- [ ] Run Sync Now against a disposable remote and verify only vault Markdown is committed.
+- [ ] Verify offline sync queues locally and retries after connectivity returns.
+- [ ] Verify conflicting local/remote note versions are both preserved and a user choice unblocks sync.
+- [ ] Verify Git authentication failure leaves a retryable pending commit.
+- [ ] Verify a remote-ahead branch is reported without changing the worktree or index.
 
 ## Not release-ready until separately implemented
 
