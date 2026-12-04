@@ -168,7 +168,10 @@ def _working_tree_guard(repo: Path, vault: Path, vault_rel: str) -> str | None:
         path for path in changed if not _path_is_in_vault(path, vault_rel)
     )
     if outside_changes:
-        return "Unstaged changes outside the vault are present. Commit or stash them before syncing."
+        return (
+            "Unstaged changes outside the vault are present. "
+            "Commit or stash them before syncing."
+        )
 
     safe_notes = {f"{vault_rel}/{path}" for path in _note_files(vault)}
     unsupported_changes = [
@@ -190,7 +193,10 @@ def _working_tree_guard(repo: Path, vault: Path, vault_rel: str) -> str | None:
     )
     unsafe_untracked = sorted(path for path in untracked if path not in safe_notes)
     if unsafe_untracked:
-        return "Untracked or unsupported files are present. Only regular single-link Markdown files inside the vault can be synchronized."
+        return (
+            "Untracked or unsupported files are present. Only regular single-link "
+            "Markdown files inside the vault can be synchronized."
+        )
 
     ignored = _nul_paths(
         _git(
@@ -673,7 +679,9 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
                 "status": "fast_forwarded",
                 "pending": False,
                 "commit": remote_commit,
-                "message": "The upstream already contains the queued notes; local branch refreshed.",
+                "message": (
+                    "The upstream already contains the queued notes; local branch refreshed."
+                ),
             }
 
         if not _is_ancestor(repo, head, remote_commit):
@@ -751,7 +759,7 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
                         "commit": merged,
                         "message": (
                             "Remote sync succeeded, but the local worktree could not be "
-                            "refreshed. Resolve local filesystem permissions and run Sync Now again."
+                            "refreshed. Resolve local filesystem permissions, then run Sync Now again."
                         ),
                     }
                 return {
