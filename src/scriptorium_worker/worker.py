@@ -399,6 +399,70 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
         vault.close()
 
 
+
+def _link_context(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    """Attach the current session/worktree and optional project-relative file to a note."""
+    session_id = params.get("session_id")
+    note_path = params.get("note_path")
+    if not isinstance(note_path, str) or not note_path.strip():
+        raise RpcFault(-32602, "Link Context requires a note_path")
+    file_path = params.get("file_path")
+    if file_path is not None and (
+        not isinstance(file_path, str)
+        or not file_path
+        or file_path.startswith("/")
+        or "\\\\" in file_path
+        or "\\x00" in file_path
+        or any(part in {"", ".", ".."} for part in file_path.split("/"))
+    ):
+        raise RpcFault(-32602, "File context must be a clean project-relative path")
+
+    session, vault = _session_and_vault(host_rpc, session_id)
+    try:
+        try:
+            note = vault.read_note(note_path)
+        except VaultError as exc:
+            raise RpcFault(-32004, "The selected note could not be opened") from exc
+
+        project_root = Path(session["project_path"]).resolve(strict=True)
+        links = note.metadata.get("context_links", [])
+        if not isinstance(links, list):
+            raise RpcFault(-32603, "The note contains invalid context-link metadata")
+
+        additions: list[dict[str, str]] = [
+            {"kind": "session", "session_id": session_id},
+            {"kind": "worktree", "name": project_root.name},
+        ]
+        if file_path is not None:
+            candidate = (project_root / Path(*PurePosixPath(file_path).parts)).resolve(strict=True)
+            if not candidate.is_relative_to(project_root) or not candidate.is_file():
+                raise RpcFault(-32602, "File context is outside the project or is not a file")
+            additions.append({"kind": "file", "path": file_path})
+
+        normalized: list[dict[str, str]] = []
+        seen: set[tuple[tuple[str, str], ...]] = set()
+        for item in [*links, *additions]:
+            if not isinstance(item, dict) or any(
+                not isinstance(key, str) or not isinstance(value, str)
+                for key, value in item.items()
+            ):
+                raise RpcFault(-32603, "The note contains invalid context-link metadata")
+            key = tuple(sorted(item.items()))
+            if key not in seen:
+                seen.add(key)
+                normalized.append(dict(item))
+        note.metadata["context_links"] = normalized
+        vault.update_note(note_path, note)
+        _push_pane(host_rpc, session_id, note.title, note.body)
+        return {
+            "ok": True,
+            "action": "link_context",
+            "path": note_path,
+            "context_links": normalized,
+        }
+    finally:
+        vault.close()
+
 def dispatch_command(
     command: str,
     params: dict[str, Any],
@@ -421,7 +485,7 @@ def dispatch_command(
     if command_id == "save_reply":
         return _save_reply(_require_host(host_rpc), params)
     if command_id == "link_context":
-        return {"ok": True, "action": "link_context", "session": params.get("session_id")}
+        return _link_context(_require_host(host_rpc), params)
     if command_id == "sync_now":
         return {"ok": True, "action": "sync_now", "mode": "git-queue"}
     raise RpcFault(-32601, "Method not found")
