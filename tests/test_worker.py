@@ -144,7 +144,7 @@ def test_daily_scroll_is_idempotent_and_pushes_pane(project: Path) -> None:
     assert pane_call["id"] == worker.PANE_ID
     assert pane_call["session_id"] == "session-1"
     assert capture_call["id"] == "scriptorium_capture"
-    assert capture_call["payload"]["method"] == "ink"
+    assert capture_call["payload"]["method"] == worker.INK_ACTION_METHOD
 
 
 def test_save_reply_persists_agent_turn_and_is_idempotent(project: Path) -> None:
@@ -373,5 +373,7 @@ def test_manifest_declares_required_grants_and_ui_slots() -> None:
         "pane",
         "composer-action",
     }
-    vault_setting = next(item for item in manifest["settings"] if item["key"] == "vault_path")
+    vault_setting = next(
+        item for item in manifest["settings"] if item["key"] == "vault_path"
+    )
     assert vault_setting["per_project"] is True
