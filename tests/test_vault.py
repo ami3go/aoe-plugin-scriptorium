@@ -177,3 +177,33 @@ def test_closed_vault_rejects_operations(tmp_path: Path) -> None:
     instance.close()
     with pytest.raises(VaultError):
         instance.read_text("note.md")
+
+
+
+def test_write_rejects_parent_directory_symlink_swap_race(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scriptorium_worker import vault as vault_module
+
+    root = tmp_path / "vault"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    with Vault(root) as instance:
+        original_open = os.open
+        swapped = False
+
+        def racing_open(path, flags, *args, **kwargs):
+            nonlocal swapped
+            if path == "notes" and kwargs.get("dir_fd") is not None and not swapped:
+                source = root / "notes"
+                moved = root / "notes-before-swap"
+                os.rename(source, moved)
+                os.symlink(outside, source)
+                swapped = True
+            return original_open(path, flags, *args, **kwargs)
+
+        monkeypatch.setattr(vault_module.os, "open", racing_open)
+        with pytest.raises(VaultError):
+            instance.write_text("notes/escape.md", "must not escape")
+        assert swapped
+        assert not (outside / "escape.md").exists()
