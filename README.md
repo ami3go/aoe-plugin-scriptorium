@@ -138,6 +138,8 @@ The CI workflow also builds wheel/sdist artifacts, performs an isolated wheel im
 
 ## Release verification status
 
+The manifest targets AoE API 33 and requires AoE >=1.26.0. API 33 is available in the 1.26.1 nightly line and later API-33-capable builds; a stable 1.26.0 host without API 33 will reject the manifest. The actual live host install remains unverified.
+
 Automated tests and packaging checks do not prove compatibility with a running AoE daemon.
 See docs/feature-coverage.md for the implementation/test matrix. Before release, run the checklist in docs/release-checklist.md on each supported host surface.
 Until that is recorded, live TUI/web dashboard compatibility and interactive behavior
