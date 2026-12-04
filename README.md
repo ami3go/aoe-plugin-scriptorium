@@ -11,8 +11,8 @@ The standalone Markdown vault engine and the first durable capture workflows are
 ## Implemented workflows
 
 - **Daily Scroll** — creates or opens `daily/YYYY-MM-DD.md` in the active session's project vault and pushes its content into the Scriptorium pane.
-- **Ink** — the `composer-action` button captures the current ACP composer draft only when clicked and saves it as a new note under `inbox/`. A future pane editor can also call the same worker method with explicit `text`.
-- **Append to Daily Scroll** — Ink accepts `target = "daily"` and appends the captured text under a local-time heading.
+- **Ink to Inbox** — the `composer-action` button captures the current ACP composer draft only when clicked and saves it as a new note under `inbox/`.
+- **Append to Daily** — a separate composer action appends the click-scoped draft under a local-time heading in today's Daily Scroll.
 - **Save Agent Reply** — reads the latest cleanly completed structured-agent turn through AoE's `sessions.last_turn.get` API and saves it under `scrolls/`. Repeated saves of the same turn are idempotent. Terminal sessions do not expose structured turns and are not supported by this command.
 - **Vault security** — paths are relative to the selected session project/worktree; traversal and symlink escapes are rejected, and file operations are descriptor-anchored and atomic.
 
