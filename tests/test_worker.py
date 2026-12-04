@@ -620,6 +620,7 @@ def test_composer_actions_are_published_and_edit_selected_note(project: Path) ->
     host = FakeHost(project)
     with Vault(project / "notes") as vault:
         path = vault.create_note(Note.create("Editable note", "Original body"))
+        original_id = vault.read_note(path).metadata["id"]
 
     open_request = {
         "jsonrpc": "2.0",
@@ -666,6 +667,7 @@ def test_composer_actions_are_published_and_edit_selected_note(project: Path) ->
     with Vault(project / "notes") as vault:
         saved = vault.read_note(path)
     assert saved.body == "Edited body\n\nAppended paragraph\n"
+    assert saved.metadata["id"] == original_id
 
 
 def test_note_edit_actions_are_disabled_without_a_selected_note(project: Path) -> None:
