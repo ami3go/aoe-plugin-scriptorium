@@ -164,11 +164,27 @@ def _working_tree_guard(repo: Path, vault: Path, vault_rel: str) -> str | None:
         return "Staged changes are present. Commit or unstage them before syncing."
 
     changed = _nul_paths(_git(repo, ["diff", "--name-only", "-z"]))
-    outside_changes = sorted(path for path in changed if not _path_is_in_vault(path, vault_rel))
+    outside_changes = sorted(
+        path for path in changed if not _path_is_in_vault(path, vault_rel)
+    )
     if outside_changes:
         return "Unstaged changes outside the vault are present. Commit or stash them before syncing."
 
     safe_notes = {f"{vault_rel}/{path}" for path in _note_files(vault)}
+    unsupported_changes = [
+        path
+        for path in changed
+        if _path_is_in_vault(path, vault_rel)
+        and (
+            not path.casefold().endswith(".md")
+            or (path not in safe_notes and (repo / path).exists())
+        )
+    ]
+    if unsupported_changes:
+        return (
+            "Modified non-Markdown, symlinked, or hard-linked files exist inside the vault. "
+            "Only regular single-link Markdown files can be synchronized."
+        )
     untracked = _nul_paths(
         _git(repo, ["ls-files", "--others", "--exclude-standard", "-z"])
     )
