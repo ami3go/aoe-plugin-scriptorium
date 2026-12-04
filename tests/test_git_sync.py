@@ -278,3 +278,23 @@ def test_git_sync_ignores_inherited_git_dir_override(
         text=True,
     )
     assert unrelated_refs.returncode == 1
+
+
+
+def test_user_staged_vault_note_is_not_duplicated_or_unstaged(tmp_path: Path) -> None:
+    project, remote = make_remote(tmp_path)
+    staged_path = project / "notes" / "operator-staged.md"
+    staged_path.write_text("operator-owned staged note\n", encoding="utf-8")
+    git(project, "add", "notes/operator-staged.md")
+
+    result = sync_vault(project, project / "notes")
+
+    assert result["status"] == "up_to_date"
+    assert git(project, "diff", "--cached", "--name-only") == "notes/operator-staged.md"
+    remote_tree = subprocess.run(
+        ["git", "--git-dir", str(remote), "ls-tree", "-r", "--name-only", "refs/heads/main"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert "operator-staged.md" not in remote_tree
