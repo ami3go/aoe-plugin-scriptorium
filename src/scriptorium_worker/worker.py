@@ -7,6 +7,7 @@ config.get, sessions.last_turn.get, and ui.state.set.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import sys
@@ -344,12 +345,15 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
 
     _, vault = _session_and_vault(host_rpc, session_id)
     try:
-        # Make repeated palette invocations idempotent for a completed turn.
-        for path in vault.list_markdown():
-            try:
-                existing = vault.read_note(path)
-            except VaultError:
-                continue
+        # Derive a stable, session-scoped filename so concurrent repeated saves
+        # converge on one exclusive create instead of racing a directory scan.
+        digest = hashlib.sha256(f"{session_id}\\0{turn_id}".encode("utf-8")).hexdigest()[:20]
+        path = f"scrolls/agent-reply-{digest}.md"
+        try:
+            existing = vault.read_note(path)
+        except VaultNotFound:
+            existing = None
+        if existing is not None:
             if (
                 existing.metadata.get("turn_id") == turn_id
                 and existing.metadata.get("session") == session_id
@@ -357,6 +361,7 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
                 _push_pane(host_rpc, session_id, existing.title, existing.body)
                 _push_composer_capture(host_rpc, session_id)
                 return {"ok": True, "action": "save_reply", "path": path, "duplicate": True}
+            raise RpcFault(-32009, "An unrelated note already occupies the reply path")
 
         ended_at = turn.get("at")
         stamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
@@ -372,7 +377,19 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
             note.metadata["turn_ended_at"] = ended_at
         note.metadata["truncated"] = bool(turn.get("truncated", False))
         note.metadata["mid_turn"] = bool(turn.get("mid_turn", False))
-        path = vault.create_note(note, folder="scrolls")
+        try:
+            vault.create_text(path, note.to_markdown())
+        except VaultConflict:
+            # Another worker may have saved the same turn after the check above.
+            existing = vault.read_note(path)
+            if (
+                existing.metadata.get("turn_id") != turn_id
+                or existing.metadata.get("session") != session_id
+            ):
+                raise RpcFault(-32009, "An unrelated note already occupies the reply path")
+            _push_pane(host_rpc, session_id, existing.title, existing.body)
+            _push_composer_capture(host_rpc, session_id)
+            return {"ok": True, "action": "save_reply", "path": path, "duplicate": True}
         _push_pane(host_rpc, session_id, note.title, note.body)
         _push_composer_capture(host_rpc, session_id)
         return {"ok": True, "action": "save_reply", "path": path, "duplicate": False}
