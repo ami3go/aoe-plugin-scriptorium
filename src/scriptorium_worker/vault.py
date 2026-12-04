@@ -121,7 +121,7 @@ class Note:
             raise VaultFormatError("Note session metadata must be text")
         if link is not None and not isinstance(link, str):
             raise VaultFormatError("Note link metadata must be text")
-        clean_tags = tags or []
+        clean_tags = [] if tags is None else tags
         if not isinstance(clean_tags, list) or any(
             not isinstance(tag, str) or not tag.strip() for tag in clean_tags
         ):
@@ -307,13 +307,15 @@ class Vault:
             os.fsync(fd)
             return temp_name
         except (OSError, VaultError) as exc:
-            if fd >= 0:
+            created = fd >= 0
+            if created:
                 os.close(fd)
                 fd = -1
-            try:
-                os.unlink(temp_name, dir_fd=parent_fd)
-            except FileNotFoundError:
-                pass
+            if created:
+                try:
+                    os.unlink(temp_name, dir_fd=parent_fd)
+                except FileNotFoundError:
+                    pass
             if isinstance(exc, VaultError):
                 raise
             raise VaultError("Vault file could not be written") from exc
@@ -484,7 +486,9 @@ class Vault:
     def update_note(self, path: str | os.PathLike[str], note: Note) -> None:
         if not isinstance(note, Note):
             raise VaultFormatError("update_note requires a Note")
-        self.read_note(path)
+        existing = self.read_note(path)
+        if existing.id != note.id:
+            raise VaultConflict("Updated note id does not match the stored note")
         note.touch()
         self.write_text(path, note.to_markdown())
 
