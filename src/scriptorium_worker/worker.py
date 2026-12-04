@@ -415,9 +415,11 @@ def _push_vault_pane(
             }
         )
 
+    selected_note_for_actions: Note | None = None
     if selected_path is not None:
         try:
             note = vault.read_note(selected_path)
+            selected_note_for_actions = note
             with _SELECTED_NOTE_LOCK:
                 _SELECTED_NOTE_PATHS[session_id] = selected_path
         except VaultError:
@@ -672,7 +674,9 @@ def _push_vault_pane(
         host_rpc.stderr.write("Scriptorium saved the note, but the pane could not refresh\n")
 
 
-    _push_composer_capture(host_rpc, session_id, selected_note=note if selected_path else None)
+    _push_composer_capture(
+        host_rpc, session_id, selected_note=selected_note_for_actions
+    )
 
 
 def _open_note(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -812,7 +816,6 @@ def _sync_now(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
             ),
             project_root=project_root,
         )
-    _push_composer_capture(host_rpc, session_id)
     return {"ok": status not in {"error"}, "action": "sync_now", **result}
 
 
@@ -932,6 +935,8 @@ def process_request(
         OPEN_NOTE_METHOD,
         SEARCH_NOTES_METHOD,
         LIST_NOTES_METHOD,
+        REPLACE_NOTE_METHOD,
+        APPEND_NOTE_METHOD,
         SYNC_ACTION_METHOD,
         RESOLVE_CONFLICT_ACTION_METHOD,
     }:
@@ -946,6 +951,14 @@ def process_request(
                 result = _list_notes(_require_host(host_rpc), params)
             elif method == SYNC_ACTION_METHOD:
                 result = _sync_now(_require_host(host_rpc), params)
+            elif method == REPLACE_NOTE_METHOD:
+                result = _update_selected_note(
+                    _require_host(host_rpc), params, append=False
+                )
+            elif method == APPEND_NOTE_METHOD:
+                result = _update_selected_note(
+                    _require_host(host_rpc), params, append=True
+                )
             else:
                 result = _resolve_note_conflict(_require_host(host_rpc), params)
         except RpcFault as fault:
