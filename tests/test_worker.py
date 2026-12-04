@@ -108,6 +108,7 @@ def test_ink_creates_durable_inbox_note(project: Path) -> None:
         "ui.state.set",
         "ui.state.set",
         "ui.state.set",
+        "ui.state.set",
     ]
 
 
@@ -347,6 +348,7 @@ def test_lifecycle_created_publishes_composer_action(project: Path) -> None:
         "scriptorium_daily_capture",
         "scriptorium_replace_note",
         "scriptorium_append_note",
+        "scriptorium_search_notes",
     ]
 
 
@@ -398,6 +400,7 @@ def test_manifest_declares_required_grants_and_ui_slots() -> None:
         "scriptorium_daily_capture",
         "scriptorium_replace_note",
         "scriptorium_append_note",
+        "scriptorium_search_notes",
     }
     vault_setting = next(
         item for item in manifest["settings"] if item["key"] == "vault_path"
@@ -645,6 +648,7 @@ def test_composer_actions_are_published_and_edit_selected_note(project: Path) ->
     assert composer_actions["scriptorium_daily_capture"]["method"] == worker.INK_DAILY_ACTION_METHOD
     assert composer_actions["scriptorium_replace_note"]["method"] == worker.REPLACE_NOTE_METHOD
     assert composer_actions["scriptorium_append_note"]["method"] == worker.APPEND_NOTE_METHOD
+    assert composer_actions["scriptorium_search_notes"]["method"] == worker.SEARCH_COMPOSER_METHOD
     assert composer_actions["scriptorium_replace_note"]["disabled"] is False
     assert composer_actions["scriptorium_append_note"]["disabled"] is False
 
@@ -688,3 +692,30 @@ def test_note_edit_actions_are_disabled_without_a_selected_note(project: Path) -
     }
     assert composer_actions["scriptorium_replace_note"]["disabled"] is True
     assert composer_actions["scriptorium_append_note"]["disabled"] is True
+
+
+
+def test_composer_search_action_filters_vault_notes(project: Path) -> None:
+    host = FakeHost(project)
+    with Vault(project / "notes") as vault:
+        match_path = vault.create_note(Note.create("Battery log", "Battery voltage was stable."))
+        vault.create_note(Note.create("Climbing log", "Training session was productive."))
+
+    search_request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": worker.SEARCH_COMPOSER_METHOD,
+        "params": {
+            "session_id": "session-1",
+            "composer": {"text": "battery voltage"},
+        },
+    }
+    response = worker.process_request(search_request, host)
+    assert response["result"]["count"] == 1
+    pane = [
+        params["payload"]
+        for method, params in host.calls
+        if method == "ui.state.set" and params.get("slot") == "pane"
+    ][-1]
+    matches = next(block for block in pane["blocks"] if block.get("title") == "Matches")
+    assert [row["params"]["path"] for row in matches["children"]] == [match_path]
