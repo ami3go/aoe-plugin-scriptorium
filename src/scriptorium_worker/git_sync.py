@@ -436,9 +436,22 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
             }
 
         if pending is None:
-            pending = _snapshot_commit(repo, vault, vault_rel, remote_commit, sync_dir)
-        if pending is None:
-            return {"status": "up_to_date", "pending": False}
+            head = _out(_git(repo, ["rev-parse", "HEAD"]))
+            pending = _snapshot_commit(repo, vault, vault_rel, head, sync_dir)
+            if pending is None:
+                if head != remote_commit and _is_ancestor(repo, head, remote_commit):
+                    return {
+                        "status": "remote_ahead",
+                        "pending": False,
+                        "message": "The upstream has newer commits. Scriptorium left the worktree and index untouched; update the worktree before syncing again.",
+                    }
+                if head != remote_commit:
+                    return {
+                        "status": "branch_diverged",
+                        "pending": False,
+                        "message": "The local branch and upstream have diverged. Reconcile the branch manually before syncing.",
+                    }
+                return {"status": "up_to_date", "pending": False}
 
         for attempt in range(2):
             merged, conflict = _merge_pending(
