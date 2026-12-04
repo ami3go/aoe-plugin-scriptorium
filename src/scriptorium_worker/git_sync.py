@@ -1,0 +1,554 @@
+"""Conservative, serialized Git synchronization for Scriptorium Markdown vaults.
+
+All commits are built with a private index. The user's real index and worktree are
+never reset, checked out, or staged by this module. Divergent note edits are
+preserved as base64 snapshots and require an explicit local/remote choice.
+"""
+from __future__ import annotations
+
+import base64
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import re
+import subprocess
+import tempfile
+import uuid
+from pathlib import Path
+from typing import Any, Iterator
+
+from .vault import Vault, VaultNotFound
+
+_TIMEOUT = 30
+_BRANCH_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+_CONFLICT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+class GitSyncError(Exception):
+    """A safe, user-facing Git synchronization failure."""
+
+
+def _git(
+    root: Path,
+    args: list[str],
+    *,
+    env: dict[str, str] | None = None,
+    timeout: int = _TIMEOUT,
+    check: bool = True,
+) -> subprocess.CompletedProcess[bytes]:
+    command = [
+        "git",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-C",
+        str(root),
+        *args,
+    ]
+    process_env = os.environ.copy()
+    process_env.update(
+        {
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_OPTIONAL_LOCKS": "0",
+        }
+    )
+    if env:
+        process_env.update(env)
+    try:
+        result = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=process_env,
+            timeout=timeout,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise GitSyncError("Git executable is not installed or is not on PATH") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise GitSyncError("Git operation timed out; local notes were preserved") from exc
+    if check and result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace").strip()
+        raise GitSyncError(detail[:500] or "Git operation failed")
+    return result
+
+
+def _out(result: subprocess.CompletedProcess[bytes]) -> str:
+    return result.stdout.decode("utf-8", "replace").strip()
+
+
+def _repo_paths(project_root: Path, vault_root: Path) -> tuple[Path, Path, Path]:
+    try:
+        project = project_root.resolve(strict=True)
+        vault = vault_root.resolve(strict=True)
+    except OSError as exc:
+        raise GitSyncError("Project or vault directory is unavailable") from exc
+    root_result = _git(project, ["rev-parse", "--show-toplevel"])
+    repo = Path(_out(root_result)).resolve(strict=True)
+    if not vault.is_relative_to(repo) or vault == repo:
+        raise GitSyncError("Vault must be a child directory of the Git repository")
+    common_text = _out(_git(project, ["rev-parse", "--git-common-dir"]))
+    common = Path(common_text)
+    if not common.is_absolute():
+        common = (project / common).resolve(strict=True)
+    else:
+        common = common.resolve(strict=True)
+    return repo, vault, common
+
+
+def _vault_rel(repo: Path, vault: Path) -> str:
+    relative = vault.relative_to(repo).as_posix()
+    if not relative or relative.startswith("../"):
+        raise GitSyncError("Vault is outside the repository")
+    return relative
+
+
+@contextlib.contextmanager
+def _repo_lock(sync_dir: Path) -> Iterator[None]:
+    sync_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if sync_dir.is_symlink():
+        raise GitSyncError("Git sync metadata directory must not be a symlink")
+    lock_path = sync_dir / "lock"
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        with os.fdopen(fd, "r+b", closefd=False) as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+def _branch_info(repo: Path) -> tuple[str, str | None, str | None]:
+    branch_result = _git(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"], check=False)
+    if branch_result.returncode:
+        raise GitSyncError("Git sync requires an attached branch; detached HEAD is not supported")
+    branch = _out(branch_result)
+    if not _BRANCH_RE.fullmatch(branch) or ".." in branch or branch.endswith("/"):
+        raise GitSyncError("Current Git branch name is not safe for synchronization")
+    remote_result = _git(repo, ["config", "--get", f"branch.{branch}.remote"], check=False)
+    merge_result = _git(repo, ["config", "--get", f"branch.{branch}.merge"], check=False)
+    remote = _out(remote_result) if remote_result.returncode == 0 else None
+    merge_ref = _out(merge_result) if merge_result.returncode == 0 else None
+    if merge_ref and not merge_ref.startswith("refs/heads/"):
+        raise GitSyncError("Configured upstream must be a remote branch")
+    return branch, remote, merge_ref
+
+
+def _pending_ref(remote: str | None, merge_ref: str | None, branch: str) -> str:
+    key = hashlib.sha256(
+        f"{remote or 'local'}\0{merge_ref or branch}".encode()
+    ).hexdigest()[:24]
+    return f"refs/scriptorium/pending/{key}"
+
+
+def _pending_commit(repo: Path, ref: str) -> str | None:
+    result = _git(repo, ["rev-parse", "--verify", ref], check=False)
+    return _out(result) if result.returncode == 0 else None
+
+
+def _update_pending(repo: Path, ref: str, commit: str | None) -> None:
+    if commit:
+        _git(repo, ["update-ref", ref, commit])
+    else:
+        _git(repo, ["update-ref", "-d", ref], check=False)
+
+
+def _note_files(vault: Path) -> list[str]:
+    found: list[str] = []
+
+    def walk(directory: Path, prefix: str) -> None:
+        try:
+            entries = sorted(os.scandir(directory), key=lambda item: item.name)
+        except OSError as exc:
+            raise GitSyncError("Vault could not be enumerated safely") from exc
+        for entry in entries:
+            if entry.is_symlink():
+                continue
+            relative = f"{prefix}/{entry.name}" if prefix else entry.name
+            if entry.is_dir(follow_symlinks=False):
+                walk(Path(entry.path), relative)
+            elif (
+                entry.is_file(follow_symlinks=False)
+                and entry.name.casefold().endswith(".md")
+                and entry.stat(follow_symlinks=False).st_nlink == 1
+            ):
+                found.append(relative)
+    walk(vault, "")
+    return found
+
+
+def _identity(repo: Path) -> tuple[str, str]:
+    name = _out(_git(repo, ["config", "--get", "user.name"], check=False))
+    email = _out(_git(repo, ["config", "--get", "user.email"], check=False))
+    return name or "Scriptorium", email or "scriptorium@localhost"
+
+
+def _commit_tree(
+    repo: Path,
+    tree: str,
+    parents: list[str],
+    message: str,
+) -> str:
+    name, email = _identity(repo)
+    args = ["-c", f"user.name={name}", "-c", f"user.email={email}", "commit-tree", tree]
+    for parent in parents:
+        args.extend(["-p", parent])
+    args.extend(["-m", message])
+    return _out(_git(repo, args))
+
+
+def _snapshot_commit(
+    repo: Path,
+    vault: Path,
+    vault_rel: str,
+    base: str,
+    sync_dir: Path,
+) -> str | None:
+    fd, index_path = tempfile.mkstemp(prefix="index-", dir=sync_dir)
+    os.close(fd)
+    index_env = {"GIT_INDEX_FILE": index_path}
+    try:
+        _git(repo, ["read-tree", base], env=index_env)
+        current = _note_files(vault)
+        tracked_result = _git(
+            repo,
+            ["ls-files", "-z", "--", f":(literal){vault_rel}"],
+            env=index_env,
+        )
+        tracked = {
+            item.decode("utf-8", "surrogateescape")
+            for item in tracked_result.stdout.split(b"\0")
+            if item
+        }
+        prefix = vault_rel + "/"
+        current_repo_paths = {
+            f"{vault_rel}/{path}" for path in current
+        }
+        for relative in current:
+            path = f"{vault_rel}/{relative}"
+            _git(repo, ["add", "--", f":(literal){path}"], env=index_env)
+        for old_path in sorted(tracked - current_repo_paths):
+            if old_path.startswith(prefix) and old_path.casefold().endswith(".md"):
+                _git(
+                    repo,
+                    ["rm", "--cached", "-f", "--ignore-unmatch", "--", f":(literal){old_path}"],
+                    env=index_env,
+                    check=False,
+                )
+        tree = _out(_git(repo, ["write-tree"], env=index_env))
+        base_tree = _out(_git(repo, ["rev-parse", f"{base}^{{tree}}"]))
+        if tree == base_tree:
+            return None
+        return _commit_tree(
+            repo,
+            tree,
+            [base],
+            "Scriptorium: synchronize vault notes",
+        )
+    finally:
+        try:
+            os.unlink(index_path)
+        except FileNotFoundError:
+            pass
+
+
+def _fetch(repo: Path, remote: str, merge_ref: str) -> str:
+    branch_name = merge_ref.removeprefix("refs/heads/")
+    tracking = f"refs/remotes/{remote}/{branch_name}"
+    _git(
+        repo,
+        ["fetch", "--no-tags", remote, f"+{merge_ref}:{tracking}"],
+        timeout=60,
+    )
+    return _out(_git(repo, ["rev-parse", "--verify", tracking]))
+
+
+def _is_ancestor(repo: Path, older: str, newer: str) -> bool:
+    return _git(repo, ["merge-base", "--is-ancestor", older, newer], check=False).returncode == 0
+
+
+def _conflict_dir(sync_dir: Path) -> Path:
+    path = sync_dir / "conflicts"
+    path.mkdir(mode=0o700, exist_ok=True)
+    if path.is_symlink():
+        raise GitSyncError("Conflict directory must not be a symlink")
+    return path
+
+
+def _existing_conflicts(sync_dir: Path) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
+    directory = _conflict_dir(sync_dir)
+    for path in sorted(directory.glob("*.json")):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raise GitSyncError("A conflict record is unreadable; refusing to sync")
+        if isinstance(record, dict):
+            result.append(
+                {
+                    "conflict_id": record.get("conflict_id"),
+                    "paths": [
+                        item.get("path")
+                        for item in record.get("entries", [])
+                        if isinstance(item, dict)
+                    ],
+                }
+            )
+    return result
+
+
+def _show(repo: Path, commit: str, path: str) -> bytes | None:
+    result = _git(repo, ["show", f"{commit}:{path}"], check=False)
+    return result.stdout if result.returncode == 0 else None
+
+
+def _save_conflict(
+    repo: Path,
+    sync_dir: Path,
+    vault_rel: str,
+    local_commit: str,
+    remote_commit: str,
+    conflict_paths: list[str],
+) -> dict[str, Any]:
+    base_result = _git(repo, ["merge-base", local_commit, remote_commit])
+    base = _out(base_result)
+    prefix = vault_rel + "/"
+    entries: list[dict[str, Any]] = []
+    for path in conflict_paths:
+        if not path.startswith(prefix) or not path.casefold().endswith(".md"):
+            continue
+        versions = {
+            "base": _show(repo, base, path),
+            "local": _show(repo, local_commit, path),
+            "remote": _show(repo, remote_commit, path),
+        }
+        entries.append(
+            {
+                "path": path[len(prefix):],
+                **{
+                    key: base64.b64encode(value).decode("ascii") if value is not None else None
+                    for key, value in versions.items()
+                },
+                "resolved": False,
+            }
+        )
+    if not entries:
+        raise GitSyncError("Git reported a conflict outside the Scriptorium Markdown vault")
+    conflict_id = uuid.uuid4().hex
+    record = {
+        "conflict_id": conflict_id,
+        "vault_rel": vault_rel,
+        "local_commit": local_commit,
+        "remote_commit": remote_commit,
+        "entries": entries,
+    }
+    destination = _conflict_dir(sync_dir) / f"{conflict_id}.json"
+    temporary = destination.with_suffix(".tmp")
+    temporary.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, destination)
+    return {
+        "status": "conflict",
+        "conflict_id": conflict_id,
+        "paths": [item["path"] for item in entries],
+        "message": "Conflicting notes were preserved; choose local or remote for each path.",
+    }
+
+
+def _merge_pending(
+    repo: Path,
+    sync_dir: Path,
+    vault_rel: str,
+    pending: str,
+    remote_commit: str,
+) -> tuple[str | None, dict[str, Any] | None]:
+    if _is_ancestor(repo, pending, remote_commit):
+        return remote_commit, None
+    if _is_ancestor(repo, remote_commit, pending):
+        return pending, None
+    result = _git(
+        repo,
+        ["merge-tree", "--write-tree", "--name-only", pending, remote_commit],
+        check=False,
+    )
+    lines = result.stdout.decode("utf-8", "surrogateescape").splitlines()
+    tree = lines[0].strip() if lines else ""
+    if result.returncode == 0 and re.fullmatch(r"[0-9a-f]{40,64}", tree):
+        merged = _commit_tree(
+            repo,
+            tree,
+            [remote_commit, pending],
+            "Scriptorium: reconcile remote vault updates",
+        )
+        return merged, None
+    if result.returncode == 1 and re.fullmatch(r"[0-9a-f]{40,64}", tree):
+        conflict_paths: list[str] = []
+        for line in lines[1:]:
+            if not line:
+                break
+            conflict_paths.append(line)
+        return None, _save_conflict(
+            repo, sync_dir, vault_rel, pending, remote_commit, conflict_paths
+        )
+    raise GitSyncError("Git could not safely analyze the remote merge")
+
+
+def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
+    """Commit only vault Markdown, fetch/merge/push safely, or retain a local queue."""
+    repo, vault, common = _repo_paths(project_root, vault_root)
+    vault_rel = _vault_rel(repo, vault)
+    sync_dir = common / "scriptorium-sync"
+    with _repo_lock(sync_dir):
+        conflicts = _existing_conflicts(sync_dir)
+        if conflicts:
+            return {"status": "conflict", "conflicts": conflicts}
+        branch, remote, merge_ref = _branch_info(repo)
+        pending_ref = _pending_ref(remote, merge_ref, branch)
+        pending = _pending_commit(repo, pending_ref)
+
+        if not remote or not merge_ref:
+            base = pending or _out(_git(repo, ["rev-parse", "HEAD"]))
+            commit = _snapshot_commit(repo, vault, vault_rel, base, sync_dir)
+            pending = commit or pending
+            _update_pending(repo, pending_ref, pending)
+            return {
+                "status": "local_only" if pending else "up_to_date",
+                "pending": bool(pending),
+                "message": "No upstream is configured; local notes remain queued for later sync.",
+            }
+
+        try:
+            remote_commit = _fetch(repo, remote, merge_ref)
+        except GitSyncError as exc:
+            base = pending or _out(_git(repo, ["rev-parse", "HEAD"]))
+            commit = _snapshot_commit(repo, vault, vault_rel, base, sync_dir)
+            pending = commit or pending
+            _update_pending(repo, pending_ref, pending)
+            return {
+                "status": "pending" if pending else "offline",
+                "pending": bool(pending),
+                "message": str(exc) if pending else "Remote unavailable; no local changes to queue.",
+            }
+
+        if pending is None:
+            pending = _snapshot_commit(repo, vault, vault_rel, remote_commit, sync_dir)
+        if pending is None:
+            return {"status": "up_to_date", "pending": False}
+
+        for attempt in range(2):
+            merged, conflict = _merge_pending(
+                repo, sync_dir, vault_rel, pending, remote_commit
+            )
+            if conflict:
+                _update_pending(repo, pending_ref, pending)
+                return conflict
+            assert merged is not None
+            try:
+                _git(
+                    repo,
+                    ["push", remote, f"{merged}:{merge_ref}"],
+                    timeout=60,
+                )
+                _update_pending(repo, pending_ref, None)
+                return {
+                    "status": "synced",
+                    "pending": False,
+                    "commit": merged,
+                    "message": "Vault notes synchronized.",
+                }
+            except GitSyncError:
+                if attempt:
+                    _update_pending(repo, pending_ref, pending)
+                    return {
+                        "status": "pending",
+                        "pending": True,
+                        "message": "Push was rejected or the remote is unavailable; local notes remain queued.",
+                    }
+                try:
+                    remote_commit = _fetch(repo, remote, merge_ref)
+                except GitSyncError:
+                    _update_pending(repo, pending_ref, pending)
+                    return {
+                        "status": "pending",
+                        "pending": True,
+                        "message": "Remote changed or became unavailable; local notes remain queued.",
+                    }
+        _update_pending(repo, pending_ref, pending)
+        return {"status": "pending", "pending": True}
+
+
+def resolve_conflict(
+    project_root: Path,
+    vault_root: Path,
+    conflict_id: str,
+    relative_path: str,
+    choice: str,
+) -> dict[str, Any]:
+    """Resolve one conflicting Markdown note by explicitly selecting a saved version."""
+    if not _CONFLICT_ID_RE.fullmatch(conflict_id):
+        raise GitSyncError("Invalid conflict identifier")
+    if choice not in {"local", "remote"}:
+        raise GitSyncError("Conflict choice must be local or remote")
+    repo, vault, common = _repo_paths(project_root, vault_root)
+    vault_rel = _vault_rel(repo, vault)
+    sync_dir = common / "scriptorium-sync"
+    with _repo_lock(sync_dir):
+        record_path = _conflict_dir(sync_dir) / f"{conflict_id}.json"
+        try:
+            record = json.loads(record_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise GitSyncError("Conflict record was not found or is unreadable") from exc
+        if record.get("vault_rel") != vault_rel:
+            raise GitSyncError("Conflict record belongs to a different vault")
+        entry = next(
+            (
+                item for item in record.get("entries", [])
+                if isinstance(item, dict) and item.get("path") == relative_path
+            ),
+            None,
+        )
+        if entry is None:
+            raise GitSyncError("Path is not part of this conflict")
+        encoded = entry.get(choice)
+        target = vault / Path(*Path(relative_path).parts)
+        if not target.is_relative_to(vault):
+            raise GitSyncError("Conflict path escapes the vault")
+        with Vault(vault) as store:
+            if encoded is None:
+                try:
+                    store.delete_text(relative_path)
+                except VaultNotFound:
+                    pass
+            else:
+                data = base64.b64decode(encoded, validate=True)
+                try:
+                    text = data.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    raise GitSyncError("Selected note version is not valid UTF-8") from exc
+                store.write_text(relative_path, text)
+        entry["resolved"] = True
+        entry["choice"] = choice
+        temporary = record_path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(record, indent=2), encoding="utf-8")
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, record_path)
+        remaining = [
+            item for item in record.get("entries", [])
+            if isinstance(item, dict) and not item.get("resolved")
+        ]
+        if remaining:
+            return {
+                "status": "conflict",
+                "conflict_id": conflict_id,
+                "remaining": [item.get("path") for item in remaining],
+            }
+        record_path.unlink()
+        branch, remote, merge_ref = _branch_info(repo)
+        _update_pending(repo, _pending_ref(remote, merge_ref, branch), None)
+    # Re-snapshot the user's explicit choices against the current remote tip.
+    return sync_vault(project_root, vault_root)
