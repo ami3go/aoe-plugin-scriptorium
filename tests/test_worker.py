@@ -457,7 +457,24 @@ def test_link_context_persists_multiple_deduplicated_contexts(project: Path) -> 
     ][-1]
     context = next(block for block in pane["blocks"] if block.get("title") == "Context links")
     assert any(child.get("value") == "session-1" for child in context["children"])
-    assert any(child.get("value") == "src/worker.py" for child in context["children"])
+    assert any(
+        child.get("value") == "src/worker.py" and child.get("sublabel") == "available"
+        for child in context["children"]
+    )
+
+    target.unlink()
+    assert worker.process_request(open_request, host) is None
+    pane = [
+        params["payload"]
+        for method, params in host.calls
+        if method == "ui.state.set" and params.get("slot") == "pane"
+    ][-1]
+    context = next(block for block in pane["blocks"] if block.get("title") == "Context links")
+    assert any(
+        child.get("value") == "src/worker.py"
+        and child.get("sublabel") == "stale or unavailable"
+        for child in context["children"]
+    )
 
 
 def test_link_context_rejects_traversal_and_missing_files(project: Path) -> None:
