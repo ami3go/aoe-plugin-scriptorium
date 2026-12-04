@@ -502,7 +502,11 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
             return {
                 "status": "pending" if pending else "offline",
                 "pending": bool(pending),
-                "message": str(exc) if pending else "Remote unavailable; no local changes to queue.",
+                "message": (
+                    str(exc)
+                    if pending
+                    else "Remote unavailable; no local changes to queue."
+                ),
             }
 
         if pending is None:
@@ -516,13 +520,19 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
                     return {
                         "status": "remote_ahead",
                         "pending": False,
-                        "message": "The upstream has newer commits. Scriptorium left the worktree and index untouched; update the worktree before syncing again.",
+                        "message": (
+                            "The upstream has newer commits. Scriptorium left the "
+                            "worktree and index untouched; update the worktree before syncing again."
+                        ),
                     }
                 if base != remote_commit:
                     return {
                         "status": "branch_diverged",
                         "pending": False,
-                        "message": "The local branch and upstream have diverged. Reconcile the branch manually before syncing.",
+                        "message": (
+                            "The local branch and upstream have diverged. "
+                            "Reconcile the branch manually before syncing."
+                        ),
                     }
                 return {"status": "up_to_date", "pending": False}
 
@@ -557,7 +567,10 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
                     return {
                         "status": "pending",
                         "pending": True,
-                        "message": "Push was rejected or the remote is unavailable; local notes remain queued.",
+                        "message": (
+                            "Push was rejected or the remote is unavailable; "
+                            "local notes remain queued."
+                        ),
                     }
                 try:
                     remote_commit = _fetch(repo, remote, merge_ref)
@@ -566,7 +579,9 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
                     return {
                         "status": "pending",
                         "pending": True,
-                        "message": "Remote changed or became unavailable; local notes remain queued.",
+                        "message": (
+                            "Remote changed or became unavailable; local notes remain queued."
+                        ),
                     }
         _update_pending(repo, pending_ref, pending)
         return {"status": "pending", "pending": True}
