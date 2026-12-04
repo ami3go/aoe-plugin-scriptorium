@@ -141,7 +141,7 @@ def test_non_object_roots_return_invalid_request(
 
 
 @pytest.mark.parametrize(
-    "request",
+    "rpc_request",
     [
         {"method": worker.JSONRPC_METHOD, "id": 1},
         {"jsonrpc": "1.0", "method": worker.JSONRPC_METHOD, "id": 1},
