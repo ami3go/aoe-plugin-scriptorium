@@ -4,7 +4,16 @@ version = "0.1.0"
 api_version = 33
 aoe_version = ">=1.11.0, <2.0.0"
 description = "Right-side note scriptorium for Agent of Empires: Obsidian-compatible, git-synced Markdown notes per session/project."
-capabilities = ["runtime.worker", "session.read", "filesystem", "notifications"]
+
+# Worker filesystem access is limited to the configured per-project vault.
+# Transcript access is explicit because Save Agent Reply reads the last turn.
+capabilities = [
+  "runtime.worker",
+  "fs.read",
+  "fs.write",
+  "session.read",
+  "session.transcript.read",
+]
 
 [[commands]]
 id = "open"
@@ -14,7 +23,7 @@ description = "Open the Scriptorium side panel."
 [[commands]]
 id = "ink"
 title = "Scriptorium: Ink"
-description = "Quick-capture a note (new scroll or append to daily scroll)."
+description = "Capture text supplied by a Scriptorium pane action."
 
 [[commands]]
 id = "daily_scroll"
@@ -24,7 +33,7 @@ description = "Open or create today's daily scroll."
 [[commands]]
 id = "save_reply"
 title = "Scriptorium: Save Agent Reply"
-description = "Save the latest agent reply as a scroll."
+description = "Save the current session's latest completed agent reply."
 
 [[commands]]
 id = "link_context"
@@ -34,20 +43,50 @@ description = "Create/link a note to the current session, worktree, or file."
 [[commands]]
 id = "sync_now"
 title = "Scriptorium: Sync Now"
-description = "Run the git sync queue (add/commit/pull --rebase/push)."
+description = "Run the git sync queue."
 
-[settings]
-vault_path = { type = "string", default = "notes", description = "Vault directory (relative to repo/worktree root), Obsidian-compatible." }
-auto_commit = { type = "boolean", default = true, description = "Commit and push note changes automatically." }
-pull_interval_seconds = { type = "integer", default = 120, description = "Background git fetch/pull interval." }
-daily_note_format = { type = "string", default = "daily/YYYY-MM-DD.md", description = "Daily scroll path template." }
+[[settings]]
+key = "vault_path"
+label = "Vault directory"
+description = "Vault directory, relative to the selected project/worktree root."
+type = "string"
+default = "notes"
+per_project = true
 
-[[ui.panes]]
+[[settings]]
+key = "auto_commit"
+label = "Commit and push note changes automatically"
+type = "bool"
+default = true
+
+[[settings]]
+key = "pull_interval_seconds"
+label = "Git fetch interval (seconds)"
+type = "integer"
+default = 120
+min = 0
+max = 86400
+
+[[settings]]
+key = "daily_note_format"
+label = "Daily note path format"
+type = "string"
+default = "daily/YYYY-MM-DD.md"
+
+[[ui]]
+slot = "pane"
 id = "scriptorium_pane"
 title = "Scriptorium"
-location = "right"
-icon = "scroll"
+icon = "notebook-pen"
 
 [runtime]
-command = ".aoe-build/venv/bin/python"
-args = ["-m", "scriptorium_worker"]
+kind = "command"
+command = [".aoe-build/venv/bin/python", "-m", "scriptorium_worker"]
+
+[[runtime.build]]
+command = ["python3", "-m", "venv", ".aoe-build/venv"]
+platforms = ["linux", "macos"]
+
+[[runtime.build]]
+command = [".aoe-build/venv/bin/python", "-m", "pip", "install", "."]
+platforms = ["linux", "macos"]
