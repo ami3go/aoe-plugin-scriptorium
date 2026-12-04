@@ -31,7 +31,29 @@ jobs:
           PYTHONPATH="$RUNNER_TEMP/scriptorium-wheel" python -c "import scriptorium_worker; print(scriptorium_worker.__version__)"
       - name: Verify the exact AoE runtime build and worker launch contract
         run: |
-          python3 -m venv .aoe-build/venv
-          .aoe-build/venv/bin/python -m pip install .
-          response="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"plugin.dev.ami3go.scriptorium.unknown","params":{}}' | .aoe-build/venv/bin/python -m scriptorium_worker)"
-          printf '%s\n' "$response" | .aoe-build/venv/bin/python -c 'import json,sys; message=json.loads(sys.stdin.readline()); assert message["error"]["code"] == -32601'
+          python - <<'PY'
+          import json
+          import subprocess
+          from pathlib import Path
+
+          try:
+              import tomllib
+          except ImportError:
+              import tomli as tomllib
+
+          manifest = tomllib.loads(Path("aoe-plugin.toml").read_text(encoding="utf-8"))
+          for step in manifest["runtime"]["build"]:
+              if "linux" in step.get("platforms", []):
+                  subprocess.run(step["command"], check=True)
+
+          request = '{"jsonrpc":"2.0","id":1,"method":"plugin.dev.ami3go.scriptorium.unknown","params":{}}\n'
+          process = subprocess.run(
+              [".aoe-build/venv/bin/python", "-m", "scriptorium_worker"],
+              input=request,
+              capture_output=True,
+              text=True,
+              check=True,
+          )
+          response = json.loads(process.stdout.splitlines()[0])
+          assert response["error"]["code"] == -32601
+          PY
