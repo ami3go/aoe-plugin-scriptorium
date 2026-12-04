@@ -28,4 +28,4 @@ Status definitions:
 The Markdown index is intentionally read-only and syntactic: it does not rewrite note bodies or attempt full CommonMark/Obsidian rendering. Tag filtering and resolved wikilink navigation are wired into the pane; free-text search UI, embedded-note rendering, attachment import, and full Obsidian behavior remain out of scope.
 
 
-Latest verified CI: run #287, 98 tests passed on Python 3.10–3.13, Ruff passed, and 78% statement coverage on Python 3.11. Live AoE host verification remains pending.
+Latest verified CI: run #290, 99 tests passed on Python 3.10–3.13, Ruff passed, and 78% statement coverage on Python 3.11. Live AoE host verification remains pending.
