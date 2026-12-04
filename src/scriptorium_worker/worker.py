@@ -340,6 +340,15 @@ def _push_vault_pane(
                         and note.metadata.get("context_links")
                         else []
                     ),
+                    {"kind": "divider"},
+                    {
+                        "kind": "action",
+                        "label": "Sync Now",
+                        "icon": "refresh-cw",
+                        "method": SYNC_ACTION_METHOD,
+                    },
+                ]
+            )
             index = NoteIndex.build(vault)
             indexed_note = next(
                 (item for item in index.notes if item.path == selected_path),
@@ -403,15 +412,6 @@ def _push_vault_pane(
                         "children": link_children,
                     }
                 )
-                    {"kind": "divider"},
-                    {
-                        "kind": "action",
-                        "label": "Sync Now",
-                        "icon": "refresh-cw",
-                        "method": SYNC_ACTION_METHOD,
-                    },
-                ]
-            )
     else:
         paths = vault.list_markdown()
         notes: list[tuple[str, Note]] = []
