@@ -85,12 +85,14 @@ The `vault_path` setting is per-project and defaults to `notes`, relative to the
 
 The manifest requests:
 
-- `fs.read` and `fs.write` to access the configured project-local Markdown vault.
-- `session.read` to resolve the active session's project/worktree path and to attach the capture action to newly created/restored sessions.
+- `fs.read` and `fs.write` for project-local Markdown storage.
+- `session.read` to resolve the active session's project/worktree path and attach the capture action to new/restored sessions.
 - `session.transcript.read` to read the latest completed structured-agent turn when Save Agent Reply is explicitly invoked.
-- `composer.read` to read a click-scoped snapshot of the ACP composer draft only when the user presses the Ink action.
+- `composer.read` to read a click-scoped ACP composer snapshot only when the user presses Ink.
 
-The worker does not poll or continuously read composer contents. Transcript access is used only by the Save Agent Reply command. The vault engine itself does not invoke Git or spawn subprocesses.
+**Grant scope matters:** AoE's filesystem grants are process-wide, not restricted to the configured vault directory. Scriptorium's path validation and vault engine confine its own file operations to the selected project vault, but the manifest grant itself is broader. Similarly, `session.read` and `session.transcript.read` are host-level capabilities with wider reach than the one active session the commands normally use.
+
+The worker does not poll or continuously read composer contents. Transcript access is used only by Save Agent Reply. The vault engine itself does not invoke Git or spawn subprocesses.
 
 ## Development
 
