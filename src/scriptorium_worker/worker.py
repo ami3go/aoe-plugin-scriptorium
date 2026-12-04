@@ -347,7 +347,8 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     try:
         # Derive a stable, session-scoped filename so concurrent repeated saves
         # converge on one exclusive create instead of racing a directory scan.
-        digest = hashlib.sha256(f"{session_id}\\0{turn_id}".encode("utf-8")).hexdigest()[:20]
+        turn_key = json.dumps([session_id, turn_id], ensure_ascii=False, separators=(",", ":"))
+        digest = hashlib.sha256(turn_key.encode("utf-8")).hexdigest()[:20]
         path = f"scrolls/agent-reply-{digest}.md"
         try:
             existing = vault.read_note(path)
