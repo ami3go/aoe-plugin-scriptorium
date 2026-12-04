@@ -275,7 +275,7 @@ def _ink(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
         raise RpcFault(-32602, "Ink text contains an invalid character")
 
     target = params.get("target", "inbox")
-    if target not in {"inbox", "daily"}:
+    if not isinstance(target, str) or target not in {"inbox", "daily"}:
         raise RpcFault(-32602, "Ink target must be inbox or daily")
 
     _, vault = _session_and_vault(host_rpc, session_id)
@@ -291,7 +291,11 @@ def _ink(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
             title = params.get("title")
             if not isinstance(title, str) or not title.strip():
                 title = next(
-                    (line.strip().lstrip("#").strip() for line in text.splitlines() if line.strip()),
+                    (
+                    line.strip().lstrip("#").strip()
+                    for line in text.splitlines()
+                    if line.strip()
+                ),
                     "Quick capture",
                 )[:100]
             note = Note.create(title, text.rstrip() + "\n", tags=["inbox"])
@@ -436,7 +440,9 @@ def process_request(
             return _error(req_id, fault.code, fault.message)
         except Exception as exc:  # noqa: BLE001 - contain action failures
             if host_rpc is not None:
-                host_rpc.stderr.write(f"Unhandled Scriptorium action failure ({type(exc).__name__})\n")
+                host_rpc.stderr.write(
+                    f"Unhandled Scriptorium action failure ({type(exc).__name__})\n"
+                )
             return None if notification else _error(req_id, -32603, "Internal error")
         return None if notification else _result(req_id, result)
 
