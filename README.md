@@ -6,21 +6,22 @@
 
 ## Status
 
-The standalone Markdown vault engine and the first durable capture workflows are implemented. The AoE worker can create Inbox notes, maintain Daily Scrolls, save completed structured-agent replies, and publish a pane/composer action. Git synchronization, a full note browser/editor, search, and note-context linking remain in progress.
+The Markdown vault, durable capture workflows, initial context linking, Git synchronization, and navigable note pane are implemented and covered by automated tests. The pane supports note preview, tags, wikilinks, conflict resolution, and composer-based replace/append actions. A full inline editor, free-text search field, attachment import/rendering, and live AoE host verification remain outstanding.
 
 ## Implemented workflows
 
 - **Daily Scroll** — creates or opens `daily/YYYY-MM-DD.md` in the active session's project vault and pushes its content into the Scriptorium pane.
 - **Ink to Inbox** — the `composer-action` button captures the current ACP composer draft only when clicked and saves it as a new note under `inbox/`.
 - **Append to Daily** — a separate composer action appends the click-scoped draft under a local-time heading in today's Daily Scroll.
+- **Replace selected note / Append to selected note** — composer actions are enabled only while a note is selected in the pane; they replace or append the click-scoped draft while preserving note frontmatter and identity.
 - **Save Agent Reply** — reads the latest cleanly completed structured-agent turn through AoE's `sessions.last_turn.get` API and saves it under `scrolls/`. Repeated saves of the same turn are idempotent. Terminal sessions do not expose structured turns and are not supported by this command.
 - **Vault security** — paths are relative to the selected session project/worktree; traversal and symlink escapes are rejected, and file operations are descriptor-anchored and atomic.
 
 ## Remaining MVP work
 
-- The right-side pane now browses Inbox, Daily Scrolls, notes and agent replies; selecting a row opens a preview, with tag filters, wikilink navigation, sync and conflict actions. Composer actions can replace or append to the selected note body. A full inline editor and free-text search field remain planned.
-- Note-to-session/worktree/file context linking is implemented through the link_context command; links are stored as additive frontmatter metadata and file paths are project-relative.
-- Git sync uses a per-repository file lock and isolated index; it commits only Markdown inside the configured vault, queues offline commits, and requires explicit local/remote selection for conflicting notes. Sync status and conflict resolution are exposed through worker commands.
+- The right-side pane browses Inbox, Daily Scrolls, notes and agent replies; selecting a row opens a preview, with tag filters, wikilink navigation, Sync Now, and conflict actions. Composer actions replace or append to the selected note body. A full inline editor and free-text search field remain planned.
+- Note-to-session/worktree/file context linking stores additive frontmatter metadata, displays links in the pane, and marks missing/out-of-root project files as stale. Direct session/file navigation is not exposed by the current AoE plugin host API.
+- Git sync uses a per-repository file lock and isolated index; it commits only vault Markdown, queues offline commits, blocks when unrelated user changes could be overwritten, and refreshes the local branch only after safety checks. Conflicting note versions are preserved and require an explicit local/remote choice.
 - Attachment import and a rich Markdown editor/preview remain planned. The read-only Markdown index supports frontmatter tags, inline tags, wikilink extraction/resolution, and safe relative assets/ link validation.
 - End-to-end testing against a live AoE daemon and release packaging.
 
@@ -32,7 +33,7 @@ The standalone Markdown vault engine and the first durable capture workflows are
 | Plugin id | `dev.ami3go.scriptorium` |
 | Display name | Scriptorium |
 | Manifest | [aoe-plugin.toml](aoe-plugin.toml) |
-| API version | 33 (`aoe_version >=1.11.0, <2.0.0`) |
+| API version | 33 (`aoe_version >=1.26.0, <2.0.0`) |
 
 ## Install (when released)
 
@@ -89,7 +90,7 @@ The manifest requests:
 - `fs.read` and `fs.write` for project-local Markdown storage.
 - `session.read` to resolve the active session's project/worktree path and attach the capture action to new/restored sessions.
 - `session.transcript.read` to read the latest completed structured-agent turn when Save Agent Reply is explicitly invoked.
-- `composer.read` to read a click-scoped ACP composer snapshot only when the user presses Ink.
+- `composer.read` to read a click-scoped ACP composer snapshot only when the user presses Ink, Replace selected note, or Append to selected note.
 - `net` for Git fetch/push to the configured upstream. Git is invoked with argument arrays; no shell command string is evaluated.
 
 **Grant scope matters:** AoE's filesystem grants are process-wide, not restricted to the configured vault directory. Scriptorium's path validation and vault engine confine its own file operations to the selected project vault, but the manifest grant itself is broader. Similarly, `session.read` and `session.transcript.read` are host-level capabilities with wider reach than the one active session the commands normally use.
