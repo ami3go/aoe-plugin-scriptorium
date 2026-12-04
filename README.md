@@ -20,7 +20,7 @@ The standalone Markdown vault engine and the first durable capture workflows are
 
 - Full right-side note browser/editor with search, preview, and note selection.
 - Note-to-session/worktree/file context linking is implemented through the link_context command; links are stored as additive frontmatter metadata and file paths are project-relative.
-- Serialized Git synchronization, conflict detection, and recovery.
+- Git sync uses a per-repository file lock and isolated index; it commits only Markdown inside the configured vault, queues offline commits, and requires explicit local/remote selection for conflicting notes. Sync status and conflict resolution are exposed through worker commands.
 - Attachment import and a rich Markdown editor/preview remain planned. The read-only Markdown index supports frontmatter tags, inline tags, wikilink extraction/resolution, and safe relative assets/ link validation.
 - End-to-end testing against a live AoE daemon and release packaging.
 
@@ -79,7 +79,7 @@ The `vault_path` setting is per-project and defaults to `notes`, relative to the
 | Daily Scroll | Creates or opens today's daily note. |
 | Save Agent Reply | Saves the latest completed structured-agent reply. |
 | Link Context | Adds deduplicated session/worktree/file references to an existing note's frontmatter. |
-| Sync Now | Planned; Git synchronization is not implemented yet. |
+| Sync Now | Serializes vault sync, commits only vault Markdown through a private index, retries queued offline commits, and reports conflicts. |\n| Resolve Note Conflict | Explicitly selects the preserved local or remote version for each conflicting note, then retries sync. |
 
 ## Permissions and privacy
 
@@ -92,7 +92,7 @@ The manifest requests:
 
 **Grant scope matters:** AoE's filesystem grants are process-wide, not restricted to the configured vault directory. Scriptorium's path validation and vault engine confine its own file operations to the selected project vault, but the manifest grant itself is broader. Similarly, `session.read` and `session.transcript.read` are host-level capabilities with wider reach than the one active session the commands normally use.
 
-The worker does not poll or continuously read composer contents. Transcript access is used only by Save Agent Reply. The vault engine itself does not invoke Git or spawn subprocesses.
+The worker does not poll or continuously read composer contents. Transcript access is used only by Save Agent Reply. The vault storage engine remains independent of Git; a separate Git sync module invokes the Git executable only when Sync Now or conflict resolution is explicitly requested. It uses a private index and does not reset or stage the user's real index.
 
 ## Development
 
@@ -140,3 +140,20 @@ Automated tests and packaging checks do not prove compatibility with a running A
 See docs/feature-coverage.md for the implementation/test matrix. Before release, run the checklist in docs/release-checklist.md on each supported host surface.
 Until that is recorded, live TUI/web dashboard compatibility and interactive behavior
 remain unverified.
+
+
+## Git synchronization policy
+
+- Sync is explicit: it runs only from the Sync Now command or after the final conflict choice.
+- A per-repository lock serializes sync requests across worker processes.
+- The configured vault must be a child directory of the current Git repository.
+- Only regular, single-link Markdown files inside the vault are staged. Symlinks and hard-linked files are skipped.
+- A temporary Git index is based on the last synchronized commit (or the local branch head before the first sync). The user's real index and worktree are never reset, checked out, or staged by Scriptorium.
+- Commits use the repository's configured Git author identity. If absent, the fallback is Scriptorium / scriptorium@localhost.
+- Fetch/push use the current branch's configured upstream. No upstream means a local pending commit is retained. Network/authentication failures also retain a pending commit ref for the next explicit sync.
+- Non-conflicting remote changes are combined with a merge commit. If a Markdown note conflicts, both versions and the merge base are preserved under the repository Git common directory in scriptorium-sync/conflicts/. Pushes are blocked until the user chooses local or remote for every conflicted note.
+- Conflict resolution never performs a textual or semantic merge. Choosing a version writes that exact saved UTF-8 note back into the vault, then sync retries against the remote tip.
+- The plugin does not automatically update the checked-out branch or working tree from remote changes. If the upstream is ahead and the vault has no local changes, Sync Now reports remote_ahead; update the worktree using the user's normal Git workflow, then sync again.
+- Git hooks are disabled for Scriptorium's Git invocations. Git credentials and transport remain governed by the user's existing Git configuration. Review repository remotes and credential helpers as trusted local configuration.
+
+The sync engine commits Markdown notes only. Non-Markdown attachments are not synchronized until attachment import and ownership rules are implemented.
