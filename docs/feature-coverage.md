@@ -14,7 +14,7 @@ Status definitions:
 | Inbox capture | Implemented | Yes | Pending | AoE interactive smoke test |
 | Daily Scroll | Implemented | Yes | Pending | AoE timezone and concurrency smoke test |
 | Save Agent Reply | Implemented for structured-agent last-turn API | Yes | Pending | Verify on live structured sessions |
-| Session/worktree/file context links | Implemented | Yes | Pending | Add UI navigation and stale-link UX |
+| Session/worktree/file context links | Partially implemented | Yes | Pending | Add UI navigation, lookup, and stale-link UX |
 | Markdown frontmatter preservation | Implemented | Yes | Pending | Broader fixture coverage |
 | Tags and wikilink index | Implemented as read-only index helpers | Yes | Pending | Wire index into user-facing search/navigation |
 | Attachment handling | Partially implemented | Path validation only | Pending | Import/copy, asset browser, preview |
