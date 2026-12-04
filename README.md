@@ -18,7 +18,7 @@ The standalone Markdown vault engine and the first durable capture workflows are
 
 ## Remaining MVP work
 
-- Full right-side note browser/editor with search, preview, and note selection.
+- The right-side pane now browses Inbox, Daily Scrolls, notes and agent replies; selecting a row opens a note preview, with actions to return to the list and sync. Search and editing existing notes remain planned.
 - Note-to-session/worktree/file context linking is implemented through the link_context command; links are stored as additive frontmatter metadata and file paths are project-relative.
 - Git sync uses a per-repository file lock and isolated index; it commits only Markdown inside the configured vault, queues offline commits, and requires explicit local/remote selection for conflicting notes. Sync status and conflict resolution are exposed through worker commands.
 - Attachment import and a rich Markdown editor/preview remain planned. The read-only Markdown index supports frontmatter tags, inline tags, wikilink extraction/resolution, and safe relative assets/ link validation.
@@ -74,12 +74,12 @@ The `vault_path` setting is per-project and defaults to `notes`, relative to the
 
 | Command | Behavior |
 |---|---|
-| Open | Opens today's Daily Scroll in the Scriptorium pane. |
+| Open | Opens the vault browser. Select a row to preview a note; use All notes to return. |
 | Ink | Saves the current composer draft when the user clicks the Scriptorium composer action. |
 | Daily Scroll | Creates or opens today's daily note. |
 | Save Agent Reply | Saves the latest completed structured-agent reply. |
 | Link Context | Adds deduplicated session/worktree/file references to an existing note's frontmatter. |
-| Sync Now | Serializes vault sync, commits only vault Markdown through a private index, retries queued offline commits, and reports conflicts. |
+| Sync Now | Serializes vault sync, commits only vault Markdown through a private index, retries queued offline commits, and reports conflicts in the pane. |
 | Resolve Note Conflict | Explicitly selects the preserved local or remote version for each conflicting note, then retries sync. |
 
 ## Permissions and privacy
