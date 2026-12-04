@@ -6,8 +6,8 @@ through the vault API, resolving links deterministically without changing files.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 from .vault import Note, Vault, VaultError
 
