@@ -23,3 +23,6 @@ Status definitions:
 | Git conflict recovery | Not implemented | No | N/A | Preserve both versions and explicit resolution |
 | Packaging/build | Implemented in manifest and CI | Yes | Pending | Verify actual AoE install lifecycle |
 | Release readiness | Partially implemented | CI evidence | Pending | Complete live host checklist |
+
+
+The Markdown index is intentionally read-only and syntactic: it does not rewrite note bodies or attempt full CommonMark/Obsidian rendering. Search and link resolution are library-level primitives until the web note browser is implemented.
