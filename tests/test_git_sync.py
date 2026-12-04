@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scriptorium_worker.git_sync import resolve_conflict, sync_vault
+from scriptorium_worker.git_sync import GitSyncError, resolve_conflict, sync_vault
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -298,3 +298,38 @@ def test_user_staged_vault_note_is_not_duplicated_or_unstaged(tmp_path: Path) ->
         text=True,
     ).stdout
     assert "operator-staged.md" not in remote_tree
+
+
+
+def test_git_sync_skips_symlink_and_hardlink_notes(tmp_path: Path) -> None:
+    project, remote = make_remote(tmp_path)
+    outside = tmp_path / "outside.md"
+    outside.write_text("outside data\n", encoding="utf-8")
+    (project / "notes" / "symlink.md").symlink_to(outside)
+    (project / "notes" / "hardlink.md").hardlink_to(outside)
+
+    result = sync_vault(project, project / "notes")
+
+    assert result["status"] == "up_to_date"
+    remote_tree = subprocess.run(
+        ["git", "--git-dir", str(remote), "ls-tree", "-r", "--name-only", "refs/heads/main"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert "symlink.md" not in remote_tree
+    assert "hardlink.md" not in remote_tree
+    assert outside.read_text(encoding="utf-8") == "outside data\n"
+
+
+def test_git_sync_rejects_symlinked_conflict_metadata(tmp_path: Path) -> None:
+    project, _ = make_remote(tmp_path)
+    conflict_dir = project / ".git" / "scriptorium-sync" / "conflicts"
+    conflict_dir.mkdir(parents=True)
+    outside = tmp_path / "outside.json"
+    outside.write_text('{"do_not_read": true}', encoding="utf-8")
+    (conflict_dir / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json").symlink_to(outside)
+
+    with pytest.raises(GitSyncError, match="Conflict record is unreadable"):
+        sync_vault(project, project / "notes")
+    assert outside.read_text(encoding="utf-8") == '{"do_not_read": true}'
