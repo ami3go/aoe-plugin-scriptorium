@@ -709,7 +709,7 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
                 existing.metadata.get("turn_id") == turn_id
                 and existing.metadata.get("session") == session_id
             ):
-                _push_vault_pane(host_rpc, session_id, vault, selected_path=path)
+                _push_vault_pane(host_rpc, session_id, vault, selected_path=path, project_root=Path(session["project_path"]))
                 _push_composer_capture(host_rpc, session_id)
                 return {"ok": True, "action": "save_reply", "path": path, "duplicate": True}
             raise RpcFault(-32009, "An unrelated note already occupies the reply path")
@@ -738,10 +738,10 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
                 or existing.metadata.get("session") != session_id
             ):
                 raise RpcFault(-32009, "An unrelated note already occupies the reply path")
-            _push_vault_pane(host_rpc, session_id, vault, selected_path=path)
+            _push_vault_pane(host_rpc, session_id, vault, selected_path=path, project_root=Path(session["project_path"]))
             _push_composer_capture(host_rpc, session_id)
             return {"ok": True, "action": "save_reply", "path": path, "duplicate": True}
-        _push_vault_pane(host_rpc, session_id, vault, selected_path=path)
+        _push_vault_pane(host_rpc, session_id, vault, selected_path=path, project_root=Path(session["project_path"]))
         _push_composer_capture(host_rpc, session_id)
         return {"ok": True, "action": "save_reply", "path": path, "duplicate": False}
     finally:
@@ -828,7 +828,7 @@ def _search_notes(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
         raise RpcFault(-32602, "Search query and tag must be text")
     if not query.strip() and not (isinstance(tag, str) and tag.strip()):
         raise RpcFault(-32602, "Search requires a query or tag")
-    session, vault = _session_and_vault(host_rpc, session_id)
+    _, vault = _session_and_vault(host_rpc, session_id)
     try:
         index = NoteIndex.build(vault)
         matches = index.search(query, tag=tag)
