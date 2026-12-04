@@ -115,8 +115,12 @@ class Note:
             raise VaultFormatError("Note title must not be empty")
         if not isinstance(body, str):
             raise VaultFormatError("Note body must be text")
-        if source not in {"user", "agent"}:
+        if not isinstance(source, str) or source not in {"user", "agent"}:
             raise VaultFormatError("Note source must be user or agent")
+        if session_id is not None and not isinstance(session_id, str):
+            raise VaultFormatError("Note session metadata must be text")
+        if link is not None and not isinstance(link, str):
+            raise VaultFormatError("Note link metadata must be text")
         clean_tags = tags or []
         if not isinstance(clean_tags, list) or any(
             not isinstance(tag, str) or not tag.strip() for tag in clean_tags
@@ -249,7 +253,7 @@ class Vault:
                 os.close(fd)
                 fd = next_fd
             return fd
-        except Exception:
+        except Exception:  # noqa: BLE001 - close the descriptor on every failure
             os.close(fd)
             raise
 
@@ -302,7 +306,16 @@ class Vault:
             _write_all(fd, data)
             os.fsync(fd)
             return temp_name
-        except OSError as exc:
+        except (OSError, VaultError) as exc:
+            if fd >= 0:
+                os.close(fd)
+                fd = -1
+            try:
+                os.unlink(temp_name, dir_fd=parent_fd)
+            except FileNotFoundError:
+                pass
+            if isinstance(exc, VaultError):
+                raise
             raise VaultError("Vault file could not be written") from exc
         finally:
             if fd >= 0:
@@ -451,8 +464,8 @@ class Vault:
         return found
 
     def create_note(self, note: Note, *, folder: str = "scrolls") -> str:
-        if not isinstance(note, Note):
-            raise VaultFormatError("create_note requires a Note")
+        if not isinstance(note, Note) or not note.id or not note.title:
+            raise VaultFormatError("create_note requires a note with an id and title")
         folder_parts = _safe_relative_parts(folder)
         slug = re.sub(
             r"[^\w-]+",
@@ -471,6 +484,7 @@ class Vault:
     def update_note(self, path: str | os.PathLike[str], note: Note) -> None:
         if not isinstance(note, Note):
             raise VaultFormatError("update_note requires a Note")
+        self.read_note(path)
         note.touch()
         self.write_text(path, note.to_markdown())
 
