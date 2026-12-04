@@ -271,4 +271,10 @@ def test_git_sync_ignores_inherited_git_dir_override(
 
     assert result["status"] == "synced"
     assert remote_file(remote, "notes/env-safe.md") == "correct repository\n"
-    assert git(unrelated, "rev-parse", "--verify", "HEAD") == ""
+    unrelated_refs = subprocess.run(
+        ["git", "--git-dir", str(unrelated), "show-ref"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert unrelated_refs.returncode == 1
