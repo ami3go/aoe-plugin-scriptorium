@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+.aoe-build/
+
+# Tests / tooling
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# OS/editor
+.DS_Store
+.idea/
+.vscode/
+
+# Notes vault local settings (keep vault content tracked; ignore Obsidian workspace noise by default)
+notes/.obsidian/workspace.json
+notes/.obsidian/workspace-mobile.json

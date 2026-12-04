@@ -1,0 +1,53 @@
+id = "dev.ami3go.scriptorium"
+name = "Scriptorium"
+version = "0.1.0"
+api_version = 33
+aoe_version = ">=1.11.0, <2.0.0"
+description = "Right-side note scriptorium for Agent of Empires: Obsidian-compatible, git-synced Markdown notes per session/project."
+capabilities = ["runtime.worker", "session.read", "filesystem", "notifications"]
+
+[[commands]]
+id = "open"
+title = "Scriptorium: Open"
+description = "Open the Scriptorium side panel."
+
+[[commands]]
+id = "ink"
+title = "Scriptorium: Ink"
+description = "Quick-capture a note (new scroll or append to daily scroll)."
+
+[[commands]]
+id = "daily_scroll"
+title = "Scriptorium: Daily Scroll"
+description = "Open or create today's daily scroll."
+
+[[commands]]
+id = "save_reply"
+title = "Scriptorium: Save Agent Reply"
+description = "Save the latest agent reply as a scroll."
+
+[[commands]]
+id = "link_context"
+title = "Scriptorium: Link Context"
+description = "Create/link a note to the current session, worktree, or file."
+
+[[commands]]
+id = "sync_now"
+title = "Scriptorium: Sync Now"
+description = "Run the git sync queue (add/commit/pull --rebase/push)."
+
+[settings]
+vault_path = { type = "string", default = "notes", description = "Vault directory (relative to repo/worktree root), Obsidian-compatible." }
+auto_commit = { type = "boolean", default = true, description = "Commit and push note changes automatically." }
+pull_interval_seconds = { type = "integer", default = 120, description = "Background git fetch/pull interval." }
+daily_note_format = { type = "string", default = "daily/YYYY-MM-DD.md", description = "Daily scroll path template." }
+
+[[ui.panes]]
+id = "scriptorium_pane"
+title = "Scriptorium"
+location = "right"
+icon = "scroll"
+
+[runtime]
+command = ".aoe-build/venv/bin/python"
+args = ["-m", "scriptorium_worker"]
