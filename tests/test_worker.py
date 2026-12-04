@@ -362,6 +362,11 @@ def test_manifest_declares_required_grants_and_ui_slots() -> None:
         "session.read",
         "session.transcript.read",
         "composer.read",
+        "net",
+    }
+    assert {item["id"] for item in manifest["commands"]} >= {
+        "sync_now",
+        "resolve_conflict",
     }
     assert {item["slot"] for item in manifest["ui"]} == {
         "pane",
