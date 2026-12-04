@@ -19,9 +19,9 @@ The standalone Markdown vault engine and the first durable capture workflows are
 ## Remaining MVP work
 
 - Full right-side note browser/editor with search, preview, and note selection.
-- Note-to-session/worktree/file context linking.
+- Note-to-session/worktree/file context linking is implemented through the link_context command; links are stored as additive frontmatter metadata and file paths are project-relative.
 - Serialized Git synchronization, conflict detection, and recovery.
-- Rich Obsidian asset handling and broader Markdown interoperability.
+- Attachment import and a rich Markdown editor/preview remain planned. The read-only Markdown index supports frontmatter tags, inline tags, wikilink extraction/resolution, and safe relative assets/ link validation.
 - End-to-end testing against a live AoE daemon and release packaging.
 
 ## Plugin identity
@@ -78,7 +78,7 @@ The `vault_path` setting is per-project and defaults to `notes`, relative to the
 | Ink | Saves the current composer draft when the user clicks the Scriptorium composer action. |
 | Daily Scroll | Creates or opens today's daily note. |
 | Save Agent Reply | Saves the latest completed structured-agent reply. |
-| Link Context | Planned; currently an acknowledgement only. |
+| Link Context | Adds deduplicated session/worktree/file references to an existing note's frontmatter. |
 | Sync Now | Planned; Git synchronization is not implemented yet. |
 
 ## Permissions and privacy
@@ -106,3 +106,37 @@ The worker does not poll or continuously read composer contents. Transcript acce
 ## License
 
 MIT (see LICENSE).
+
+
+## Markdown interoperability
+
+The vault stores ordinary Markdown and preserves the note body byte-for-byte when reading it.
+The read-only index extracts YAML frontmatter tags and inline tags, parses wikilinks
+(including aliases), and reports links as resolved, unresolved, or ambiguous. Duplicate titles
+are not silently selected. Attachment URLs accepted by the helper must be relative paths under
+assets/; the plugin does not yet import/copy attachments or render embedded images in its pane.
+
+AoE's pane renderer supports host-sanitized Markdown in the web dashboard. The native TUI
+renders pane content as plain text and does not execute pane actions. A custom editable note
+browser is not yet implemented; do not treat the current pane as a full editor.
+
+## Development install and packaging
+
+AoE runs the manifest's ordered runtime.build commands at plugin install/update. They create
+.aoe-build/venv and install the project into that environment; developers do not need to
+pre-create this directory. For a local editable development environment, use:
+
+    python3 -m venv .venv
+    . .venv/bin/activate
+    python -m pip install -e ".[dev]"
+    pytest -q
+    ruff check .
+
+The CI workflow also builds wheel/sdist artifacts and performs an isolated wheel import check.
+
+## Release verification status
+
+Automated tests and packaging checks do not prove compatibility with a running AoE daemon.
+Before release, run the checklist in docs/release-checklist.md on each supported host surface.
+Until that is recorded, live TUI/web dashboard compatibility and interactive behavior
+remain unverified.
