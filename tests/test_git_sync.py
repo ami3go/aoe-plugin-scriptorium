@@ -12,8 +12,7 @@ def git(cwd: Path, *args: str) -> str:
     result = subprocess.run(
         ["git", "-C", str(cwd), *args],
         check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         text=True,
     )
     return result.stdout.strip()
@@ -25,14 +24,12 @@ def make_remote(tmp_path: Path) -> tuple[Path, Path]:
     subprocess.run(
         ["git", "init", "--bare", "--initial-branch=main", str(remote)],
         check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
     )
     subprocess.run(
         ["git", "init", "--initial-branch=main", str(project)],
         check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
     )
     git(project, "config", "user.name", "Test User")
     git(project, "config", "user.email", "test@example.invalid")
@@ -49,8 +46,7 @@ def remote_file(remote: Path, path: str) -> str:
     result = subprocess.run(
         ["git", "--git-dir", str(remote), "show", f"refs/heads/main:{path}"],
         check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         text=True,
     )
     return result.stdout
@@ -96,8 +92,7 @@ def test_conflicting_note_versions_are_preserved_and_user_resolved(tmp_path: Pat
     subprocess.run(
         ["git", "clone", str(remote), str(other)],
         check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
     )
     git(other, "config", "user.name", "Remote User")
     git(other, "config", "user.email", "remote@example.invalid")
@@ -135,8 +130,7 @@ def test_non_conflicting_remote_and_local_notes_are_combined(tmp_path: Path) -> 
     subprocess.run(
         ["git", "clone", str(remote), str(other)],
         check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
     )
     git(other, "config", "user.name", "Remote User")
     git(other, "config", "user.email", "remote@example.invalid")
