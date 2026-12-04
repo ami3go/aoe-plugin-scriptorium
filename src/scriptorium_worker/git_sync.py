@@ -234,6 +234,20 @@ def _working_tree_guard(repo: Path, vault: Path, vault_rel: str) -> str | None:
     return None
 
 
+
+
+def _reset_conflicts_with_ignored_files(repo: Path, commit: str) -> list[str]:
+    ignored = _nul_paths(
+        _git(repo, ["ls-files", "--others", "--ignored", "--exclude-standard", "-z"])
+    )
+    if not ignored:
+        return []
+    target_paths = _nul_paths(
+        _git(repo, ["ls-tree", "-r", "--name-only", "-z", commit])
+    )
+    return sorted(ignored & target_paths)
+
+
 def _branch_info(repo: Path) -> tuple[str, str | None, str | None]:
     branch_result = _git(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"], check=False)
     if branch_result.returncode:
@@ -644,6 +658,14 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
             }
 
         if pending and _is_ancestor(repo, pending, remote_commit):
+            ignored_collisions = _reset_conflicts_with_ignored_files(repo, remote_commit)
+            if ignored_collisions:
+                return {
+                    "status": "blocked_dirty",
+                    "pending": True,
+                    "message": "Ignored files would be overwritten by the upstream refresh: "
+                    + ", ".join(ignored_collisions[:10]),
+                }
             _git(repo, ["reset", "--hard", remote_commit])
             _update_pending(repo, pending_ref, None)
             _update_pending(repo, synced_ref, remote_commit)
@@ -669,6 +691,18 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
             pending = _snapshot_commit(repo, vault, vault_rel, base, sync_dir)
             if pending is None:
                 if head != remote_commit:
+                    ignored_collisions = _reset_conflicts_with_ignored_files(
+                        repo, remote_commit
+                    )
+                    if ignored_collisions:
+                        return {
+                            "status": "blocked_dirty",
+                            "pending": False,
+                            "message": (
+                                "Ignored files would be overwritten by the upstream refresh: "
+                                + ", ".join(ignored_collisions[:10])
+                            ),
+                        }
                     _git(repo, ["reset", "--hard", remote_commit])
                     _update_pending(repo, synced_ref, remote_commit)
                     return {
@@ -689,6 +723,17 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
                 _update_pending(repo, pending_ref, pending)
                 return conflict
             assert merged is not None
+            ignored_collisions = _reset_conflicts_with_ignored_files(repo, merged)
+            if ignored_collisions:
+                _update_pending(repo, pending_ref, pending)
+                return {
+                    "status": "blocked_dirty",
+                    "pending": True,
+                    "message": (
+                        "Ignored files would be overwritten by the synchronized commit: "
+                        + ", ".join(ignored_collisions[:10])
+                    ),
+                }
             try:
                 _git(
                     repo,
