@@ -558,7 +558,7 @@ def _merge_pending(
 
 
 def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
-    """Commit only vault Markdown, fetch/merge/push safely, or retain a local queue."""
+    """Commit only vault Markdown, fetch/merge/push safely, and refresh a clean worktree."""
     repo, vault, common = _repo_paths(project_root, vault_root)
     vault_rel = _vault_rel(repo, vault)
     sync_dir = common / "scriptorium-sync"
@@ -566,30 +566,54 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
         conflicts = _existing_conflicts(sync_dir)
         if conflicts:
             return {"status": "conflict", "conflicts": conflicts}
+
+        guard_message = _working_tree_guard(repo, vault, vault_rel)
+        if guard_message:
+            return {
+                "status": "blocked_dirty",
+                "pending": False,
+                "message": guard_message,
+            }
+
         branch, remote, merge_ref = _branch_info(repo)
         pending_ref = _pending_ref(remote, merge_ref, branch)
+        synced_ref = _synced_ref(remote, merge_ref, branch)
         pending = _pending_commit(repo, pending_ref)
+        head = _out(_git(repo, ["rev-parse", "HEAD"]))
+
+        if pending and not _is_ancestor(repo, head, pending):
+            if _is_ancestor(repo, pending, head):
+                _update_pending(repo, pending_ref, None)
+                pending = None
+            else:
+                return {
+                    "status": "branch_diverged",
+                    "pending": True,
+                    "message": (
+                        "The local branch moved independently of the queued vault commit. "
+                        "Reconcile the branch before retrying sync."
+                    ),
+                }
 
         if not remote or not merge_ref:
-            head = _out(_git(repo, ["rev-parse", "HEAD"]))
-            base = _snapshot_base(
-                repo, pending, _synced_ref(remote, merge_ref, branch), head
-            )
+            base = _snapshot_base(repo, pending, synced_ref, head)
             commit = _snapshot_commit(repo, vault, vault_rel, base, sync_dir)
             pending = commit or pending
             _update_pending(repo, pending_ref, pending)
             return {
                 "status": "local_only" if pending else "up_to_date",
                 "pending": bool(pending),
-                "message": "No upstream is configured; local notes remain queued for later sync.",
+                "message": (
+                    "No upstream is configured; local notes remain queued for later sync."
+                    if pending
+                    else "Vault is unchanged."
+                ),
             }
 
         try:
             remote_commit = _fetch(repo, remote, merge_ref)
         except GitSyncError as exc:
-            base = pending or _pending_commit(
-                repo, _synced_ref(remote, merge_ref, branch)
-            ) or _out(_git(repo, ["rev-parse", "HEAD"]))
+            base = _snapshot_base(repo, pending, synced_ref, head)
             commit = _snapshot_commit(repo, vault, vault_rel, base, sync_dir)
             pending = commit or pending
             _update_pending(repo, pending_ref, pending)
@@ -603,31 +627,41 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
                 ),
             }
 
+        if pending and _is_ancestor(repo, pending, remote_commit):
+            _git(repo, ["reset", "--hard", remote_commit])
+            _update_pending(repo, pending_ref, None)
+            _update_pending(repo, synced_ref, remote_commit)
+            return {
+                "status": "fast_forwarded",
+                "pending": False,
+                "commit": remote_commit,
+                "message": "The upstream already contains the queued notes; local branch refreshed.",
+            }
+
+        if not _is_ancestor(repo, head, remote_commit):
+            return {
+                "status": "branch_diverged",
+                "pending": bool(pending),
+                "message": (
+                    "The local branch is ahead of or diverged from its upstream. "
+                    "Reconcile the branch manually before syncing."
+                ),
+            }
+
         if pending is None:
-            head = _out(_git(repo, ["rev-parse", "HEAD"]))
-            base = _snapshot_base(
-                repo, pending, _synced_ref(remote, merge_ref, branch), head
-            )
+            base = _snapshot_base(repo, None, synced_ref, head)
             pending = _snapshot_commit(repo, vault, vault_rel, base, sync_dir)
             if pending is None:
-                if base != remote_commit and _is_ancestor(repo, base, remote_commit):
+                if head != remote_commit:
+                    _git(repo, ["reset", "--hard", remote_commit])
+                    _update_pending(repo, synced_ref, remote_commit)
                     return {
-                        "status": "remote_ahead",
+                        "status": "fast_forwarded",
                         "pending": False,
-                        "message": (
-                            "The upstream has newer commits. Scriptorium left the "
-                            "worktree and index untouched; update it before syncing again."
-                        ),
+                        "commit": remote_commit,
+                        "message": "Local branch refreshed from the upstream.",
                     }
-                if base != remote_commit:
-                    return {
-                        "status": "branch_diverged",
-                        "pending": False,
-                        "message": (
-                            "The local branch and upstream have diverged. "
-                            "Reconcile the branch manually before syncing."
-                        ),
-                    }
+                _update_pending(repo, synced_ref, remote_commit)
                 return {"status": "up_to_date", "pending": False}
 
         _update_pending(repo, pending_ref, pending)
@@ -646,14 +680,24 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
                     timeout=60,
                 )
                 _update_pending(repo, pending_ref, None)
-                _update_pending(
-                    repo, _synced_ref(remote, merge_ref, branch), merged
-                )
+                _update_pending(repo, synced_ref, merged)
+                try:
+                    _git(repo, ["reset", "--hard", merged])
+                except GitSyncError:
+                    return {
+                        "status": "synced_refresh_failed",
+                        "pending": False,
+                        "commit": merged,
+                        "message": (
+                            "Remote sync succeeded, but the local worktree could not be "
+                            "refreshed. Resolve local filesystem permissions and run Sync Now again."
+                        ),
+                    }
                 return {
                     "status": "synced",
                     "pending": False,
                     "commit": merged,
-                    "message": "Vault notes synchronized.",
+                    "message": "Vault notes synchronized and the local branch refreshed.",
                 }
             except GitSyncError:
                 if attempt:
@@ -677,8 +721,19 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
                             "Remote changed or became unavailable; local notes remain queued."
                         ),
                     }
+                if not _is_ancestor(repo, head, remote_commit):
+                    _update_pending(repo, pending_ref, pending)
+                    return {
+                        "status": "branch_diverged",
+                        "pending": True,
+                        "message": (
+                            "The upstream changed to a branch that cannot be safely "
+                            "fast-forwarded from the current local branch."
+                        ),
+                    }
         _update_pending(repo, pending_ref, pending)
         return {"status": "pending", "pending": True}
+
 
 
 def resolve_conflict(
