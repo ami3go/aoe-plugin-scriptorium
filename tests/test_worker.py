@@ -385,7 +385,12 @@ def test_manifest_declares_required_grants_and_ui_slots() -> None:
     }
     assert {
         item["id"] for item in manifest["ui"] if item["slot"] == "composer-action"
-    } == {"scriptorium_capture", "scriptorium_daily_capture"}
+    } == {
+        "scriptorium_capture",
+        "scriptorium_daily_capture",
+        "scriptorium_replace_note",
+        "scriptorium_append_note",
+    }
     vault_setting = next(
         item for item in manifest["settings"] if item["key"] == "vault_path"
     )
@@ -608,3 +613,68 @@ def test_note_pane_exposes_tag_search_and_navigable_wikilinks(project: Path) -> 
     ][-1]
     matches = next(block for block in pane["blocks"] if block.get("title") == "Matches")
     assert any(row.get("params", {}).get("path") == source_path for row in matches["children"])
+
+
+
+def test_composer_actions_are_published_and_edit_selected_note(project: Path) -> None:
+    host = FakeHost(project)
+    with Vault(project / "notes") as vault:
+        path = vault.create_note(Note.create("Editable note", "Original body"))
+
+    open_request = {
+        "jsonrpc": "2.0",
+        "method": worker.OPEN_NOTE_METHOD,
+        "params": {"session_id": "session-1", "path": path},
+    }
+    assert worker.process_request(open_request, host) is None
+    composer_actions = {
+        params["id"]: params["payload"]
+        for method, params in host.calls
+        if method == "ui.state.set" and params.get("slot") == "composer-action"
+    }
+    assert composer_actions["scriptorium_capture"]["method"] == worker.INK_ACTION_METHOD
+    assert composer_actions["scriptorium_daily_capture"]["method"] == worker.INK_DAILY_ACTION_METHOD
+    assert composer_actions["scriptorium_replace_note"]["method"] == worker.REPLACE_NOTE_METHOD
+    assert composer_actions["scriptorium_append_note"]["method"] == worker.APPEND_NOTE_METHOD
+    assert composer_actions["scriptorium_replace_note"]["disabled"] is False
+    assert composer_actions["scriptorium_append_note"]["disabled"] is False
+
+    replace_request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": worker.REPLACE_NOTE_METHOD,
+        "params": {
+            "session_id": "session-1",
+            "composer": {"text": "Edited body\n"},
+        },
+    }
+    response = worker.process_request(replace_request, host)
+    assert response["result"]["action"] == "replace_note"
+
+    append_request = {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": worker.APPEND_NOTE_METHOD,
+        "params": {
+            "session_id": "session-1",
+            "composer": {"text": "Appended paragraph"},
+        },
+    }
+    response = worker.process_request(append_request, host)
+    assert response["result"]["action"] == "append_note"
+
+    with Vault(project / "notes") as vault:
+        saved = vault.read_note(path)
+    assert saved.body == "Edited body\n\nAppended paragraph\n"
+
+
+def test_note_edit_actions_are_disabled_without_a_selected_note(project: Path) -> None:
+    host = FakeHost(project)
+    assert _dispatch(host, "open")["action"] == "list_notes"
+    composer_actions = {
+        params["id"]: params["payload"]
+        for method, params in host.calls
+        if method == "ui.state.set" and params.get("slot") == "composer-action"
+    }
+    assert composer_actions["scriptorium_replace_note"]["disabled"] is True
+    assert composer_actions["scriptorium_append_note"]["disabled"] is True
