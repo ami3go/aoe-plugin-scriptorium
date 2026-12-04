@@ -22,7 +22,7 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Test
-        run: pytest -q
+        run: pytest -q --cov=scriptorium_worker --cov-report=term-missing
       - name: Build wheel and source distribution
         run: python -m build
       - name: Install wheel into an isolated target
