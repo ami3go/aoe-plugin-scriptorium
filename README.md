@@ -122,6 +122,12 @@ AoE's pane renderer supports host-sanitized Markdown in the web dashboard. The n
 renders pane content as plain text and does not execute pane actions. A custom editable note
 browser is not yet implemented; do not treat the current pane as a full editor.
 
+## Obsidian compatibility boundary
+
+Scriptorium stores ordinary Markdown with YAML frontmatter. Unknown frontmatter fields and the Markdown body are preserved on read/write; task checkboxes remain ordinary Markdown text. The read-only index extracts YAML/inline tags and wikilinks, reports unresolved and ambiguous targets, and makes uniquely resolved links navigable from the pane. Tag rows provide tag-filtered note lists.
+
+This is not a full Obsidian runtime. The plugin does not implement Obsidian community plugins, Dataview, block references, transclusion/embedded-note rendering, graph view, or attachment import. Asset links are accepted only as safe relative paths below assets/; the plugin does not yet copy, synchronize, or render attachment files. The pane preview uses AoE's host-rendered comment block and does not inject custom HTML or JavaScript.
+
 ## Development install and packaging
 
 AoE runs the manifest's ordered runtime.build commands at plugin install/update. They create
