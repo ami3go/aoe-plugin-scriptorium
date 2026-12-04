@@ -351,3 +351,48 @@ def test_git_sync_rejects_symlinked_conflict_metadata(tmp_path: Path) -> None:
     with pytest.raises(GitSyncError, match="Conflict record is unreadable"):
         sync_vault(project, project / "notes")
     assert outside.read_text(encoding="utf-8") == '{"do_not_read": true}'
+
+
+
+def test_untracked_non_vault_file_blocks_sync_without_modification(tmp_path: Path) -> None:
+    project, remote = make_remote(tmp_path)
+    local_file = project / "operator-data.txt"
+    local_file.write_text("must remain local\n", encoding="utf-8")
+    before_head = git(project, "rev-parse", "HEAD")
+
+    result = sync_vault(project, project / "notes")
+
+    assert result["status"] == "blocked_dirty"
+    assert local_file.read_text(encoding="utf-8") == "must remain local\n"
+    assert git(project, "rev-parse", "HEAD") == before_head
+    assert git(remote, "rev-parse", "--verify", "refs/heads/main") != ""
+
+
+def test_ignored_file_collision_blocks_remote_fast_forward(tmp_path: Path) -> None:
+    project, remote = make_remote(tmp_path)
+    (project / ".gitignore").write_text("cache.dat\n", encoding="utf-8")
+    git(project, "add", ".gitignore")
+    git(project, "commit", "-m", "ignore local cache")
+    git(project, "push", "origin", "main")
+    cache = project / "cache.dat"
+    cache.write_text("private local cache\n", encoding="utf-8")
+
+    other = tmp_path / "other"
+    subprocess.run(
+        ["git", "clone", str(remote), str(other)],
+        check=True,
+        capture_output=True,
+    )
+    git(other, "config", "user.name", "Remote User")
+    git(other, "config", "user.email", "remote@example.invalid")
+    (other / "cache.dat").write_text("remote tracked file\n", encoding="utf-8")
+    git(other, "add", "-f", "cache.dat")
+    git(other, "commit", "-m", "track cache path")
+    git(other, "push", "origin", "main")
+
+    before_head = git(project, "rev-parse", "HEAD")
+    result = sync_vault(project, project / "notes")
+
+    assert result["status"] == "blocked_dirty"
+    assert cache.read_text(encoding="utf-8") == "private local cache\n"
+    assert git(project, "rev-parse", "HEAD") == before_head
