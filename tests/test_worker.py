@@ -433,7 +433,9 @@ def test_link_context_persists_multiple_deduplicated_contexts(project: Path) -> 
         saved = vault.read_note(path)
     links = saved.metadata["context_links"]
     assert {"kind": "session", "session_id": "session-1"} in links
-    assert {"kind": "worktree", "name": "project"} in links
+    worktree_link = next(item for item in links if item["kind"] == "worktree")
+    assert worktree_link["name"] == "project"
+    assert len(worktree_link["fingerprint"]) == 16
     assert {"kind": "file", "path": "src/worker.py"} in links
     assert len(links) == 3
 
