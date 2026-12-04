@@ -151,7 +151,7 @@ def process_request(request: Any) -> dict[str, Any] | list[dict[str, Any]] | Non
         result = handle(method, params)
     except RpcFault as fault:
         return None if notification else _error(req_id, fault.code, fault.message)
-    except Exception as exc:  # defensive process boundary; never expose details
+    except Exception as exc:  # noqa: BLE001 - contain unexpected worker failures
         print(
             f"Unhandled worker failure for RPC method {method} ({type(exc).__name__})",
             file=sys.stderr,
