@@ -16,7 +16,7 @@ import re
 import subprocess
 import tempfile
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 
 from .vault import Vault, VaultNotFound
@@ -147,7 +147,8 @@ def _sync_ref(remote: str | None, merge_ref: str | None, branch: str, kind: str)
 
 
 def _pending_ref(remote: str | None, merge_ref: str | None, branch: str) -> str:
-    return _sync_ref(remote, merge_ref, branch, "pending")
+    key = hashlib.sha256(branch.encode()).hexdigest()[:24]
+    return f"refs/scriptorium/pending/{key}"
 
 
 def _synced_ref(remote: str | None, merge_ref: str | None, branch: str) -> str:
@@ -219,6 +220,7 @@ def _snapshot_commit(
 ) -> str | None:
     fd, index_path = tempfile.mkstemp(prefix="index-", dir=sync_dir)
     os.close(fd)
+    os.unlink(index_path)
     index_env = {"GIT_INDEX_FILE": index_path}
     try:
         _git(repo, ["read-tree", base], env=index_env)
@@ -525,6 +527,15 @@ def resolve_conflict(
         raise GitSyncError("Invalid conflict identifier")
     if choice not in {"local", "remote"}:
         raise GitSyncError("Conflict choice must be local or remote")
+    if (
+        not isinstance(relative_path, str)
+        or not relative_path
+        or "\\" in relative_path
+        or "\x00" in relative_path
+        or PurePosixPath(relative_path).is_absolute()
+        or any(part in {"", ".", ".."} for part in relative_path.split("/"))
+    ):
+        raise GitSyncError("Conflict path must be a clean vault-relative path")
     repo, vault, common = _repo_paths(project_root, vault_root)
     vault_rel = _vault_rel(repo, vault)
     sync_dir = common / "scriptorium-sync"
