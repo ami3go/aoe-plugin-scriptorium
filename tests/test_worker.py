@@ -528,3 +528,52 @@ def test_pane_open_note_and_back_actions_render_selected_note(project: Path) -> 
         if method == "ui.state.set" and params.get("slot") == "pane"
     ][-1]
     assert any(block.get("title", "").startswith("Notes and Agent Replies") for block in pane["blocks"])
+
+
+
+def test_note_pane_exposes_tag_search_and_navigable_wikilinks(project: Path) -> None:
+    host = FakeHost(project)
+    with Vault(project / "notes") as vault:
+        target_path = vault.create_note(Note.create("Power Supply", "Target body"), folder="lab")
+        source_path = vault.create_note(
+            Note.create("Bench log", "See [[Power Supply|PSU]]. #hardware", tags=["lab"]),
+            folder="inbox",
+        )
+
+    open_request = {
+        "jsonrpc": "2.0",
+        "method": worker.OPEN_NOTE_METHOD,
+        "params": {"session_id": "session-1", "path": source_path},
+    }
+    assert worker.process_request(open_request, host) is None
+    pane = [
+        params["payload"]
+        for method, params in host.calls
+        if method == "ui.state.set" and params.get("slot") == "pane"
+    ][-1]
+    tags = next(block for block in pane["blocks"] if block.get("title") == "Tags")
+    assert any(
+        row.get("method") == worker.SEARCH_NOTES_METHOD
+        and row.get("params", {}).get("tag") == "hardware"
+        for row in tags["children"]
+    )
+    links = next(block for block in pane["blocks"] if block.get("title") == "Wikilinks")
+    assert any(
+        row.get("method") == worker.OPEN_NOTE_METHOD
+        and row.get("params", {}).get("path") == target_path
+        for row in links["children"]
+    )
+
+    search_request = {
+        "jsonrpc": "2.0",
+        "method": worker.SEARCH_NOTES_METHOD,
+        "params": {"session_id": "session-1", "tag": "hardware"},
+    }
+    assert worker.process_request(search_request, host) is None
+    pane = [
+        params["payload"]
+        for method, params in host.calls
+        if method == "ui.state.set" and params.get("slot") == "pane"
+    ][-1]
+    matches = next(block for block in pane["blocks"] if block.get("title") == "Matches")
+    assert any(row.get("params", {}).get("path") == source_path for row in matches["children"])
