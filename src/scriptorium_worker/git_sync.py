@@ -17,7 +17,8 @@ import subprocess
 import tempfile
 import uuid
 from pathlib import Path, PurePosixPath
-from typing import Any, Iterator
+from collections.abc import Iterator
+from typing import Any
 
 from .vault import Vault, VaultNotFound
 
