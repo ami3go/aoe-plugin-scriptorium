@@ -75,6 +75,14 @@ id = "scriptorium_capture"
 slot = "composer-action"
 id = "scriptorium_daily_capture"
 
+[[ui]]
+slot = "composer-action"
+id = "scriptorium_replace_note"
+
+[[ui]]
+slot = "composer-action"
+id = "scriptorium_append_note"
+
 [runtime]
 kind = "command"
 command = [".aoe-build/venv/bin/python", "-m", "scriptorium_worker"]
