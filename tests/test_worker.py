@@ -175,7 +175,7 @@ def test_save_reply_rejects_missing_turn_id(project: Path) -> None:
     host = FakeHost(project, turn={"text": "text"})
 
     with pytest.raises(worker.RpcFault):
-        worker.dispatch_command(_command("save_reply"), host)
+        _dispatch(host, "save_reply")
 
 
 def test_session_vault_path_cannot_escape_project(project: Path, tmp_path: Path) -> None:
