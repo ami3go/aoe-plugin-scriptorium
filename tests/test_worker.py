@@ -444,6 +444,21 @@ def test_link_context_persists_multiple_deduplicated_contexts(project: Path) -> 
     assert {"kind": "file", "path": "src/worker.py"} in links
     assert len(links) == 3
 
+    open_request = {
+        "jsonrpc": "2.0",
+        "method": worker.OPEN_NOTE_METHOD,
+        "params": {"session_id": "session-1", "path": path},
+    }
+    assert worker.process_request(open_request, host) is None
+    pane = [
+        params["payload"]
+        for method, params in host.calls
+        if method == "ui.state.set" and params.get("slot") == "pane"
+    ][-1]
+    context = next(block for block in pane["blocks"] if block.get("title") == "Context links")
+    assert any(child.get("value") == "session-1" for child in context["children"])
+    assert any(child.get("value") == "src/worker.py" for child in context["children"])
+
 
 def test_link_context_rejects_traversal_and_missing_files(project: Path) -> None:
     host = FakeHost(project)
