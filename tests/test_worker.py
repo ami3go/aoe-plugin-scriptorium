@@ -125,7 +125,7 @@ def test_daily_scroll_is_idempotent_and_pushes_pane(project: Path) -> None:
     host = FakeHost(project)
 
     first = _dispatch(host, "daily_scroll")
-    second = worker.dispatch_command(_command("daily_scroll"), host)
+    second = _dispatch(host, "daily_scroll")
 
     assert first["path"] == second["path"]
     with Vault(project / "notes") as vault:
@@ -148,7 +148,7 @@ def test_save_reply_persists_agent_turn_and_is_idempotent(project: Path) -> None
     host = FakeHost(project)
 
     first = _dispatch(host, "save_reply")
-    second = worker.dispatch_command(_command("save_reply"), host)
+    second = _dispatch(host, "save_reply")
 
     assert first["duplicate"] is False
     assert second["duplicate"] is True
@@ -168,7 +168,7 @@ def test_save_reply_rejects_empty_completed_turn(project: Path) -> None:
     host = FakeHost(project, turn={"turn_id": "turn-empty", "text": ""})
 
     with pytest.raises(worker.RpcFault):
-        worker.dispatch_command(_command("save_reply"), host)
+        _dispatch(host, "save_reply")
 
 
 def test_save_reply_rejects_missing_turn_id(project: Path) -> None:
@@ -194,7 +194,7 @@ def test_session_vault_symlink_cannot_escape_project(project: Path, tmp_path: Pa
     host = FakeHost(project)
 
     with pytest.raises(worker.RpcFault):
-        worker.dispatch_command(_command("ink", text="must not escape"), host)
+        _dispatch(host, "ink", text="must not escape")
     assert list(outside.iterdir()) == []
 
 
