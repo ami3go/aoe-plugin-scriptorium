@@ -62,7 +62,7 @@ def main() -> int:
             if req_id is None:
                 continue
             response = _error(req_id, -32601, f"method not found: {method}")
-        except Exception as exc:  # pragma: no cover - defensive worker boundary
+        except Exception as exc:  # noqa: BLE001 - keep unexpected handler failures inside the worker
             if req_id is None:
                 continue
             response = _error(req_id, -32000, str(exc))
