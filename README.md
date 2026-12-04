@@ -79,7 +79,8 @@ The `vault_path` setting is per-project and defaults to `notes`, relative to the
 | Daily Scroll | Creates or opens today's daily note. |
 | Save Agent Reply | Saves the latest completed structured-agent reply. |
 | Link Context | Adds deduplicated session/worktree/file references to an existing note's frontmatter. |
-| Sync Now | Serializes vault sync, commits only vault Markdown through a private index, retries queued offline commits, and reports conflicts. |\n| Resolve Note Conflict | Explicitly selects the preserved local or remote version for each conflicting note, then retries sync. |
+| Sync Now | Serializes vault sync, commits only vault Markdown through a private index, retries queued offline commits, and reports conflicts. |
+| Resolve Note Conflict | Explicitly selects the preserved local or remote version for each conflicting note, then retries sync. |
 
 ## Permissions and privacy
 
