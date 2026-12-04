@@ -50,7 +50,7 @@ def test_wikilink_unresolved_target_is_preserved(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "value",
-    ["../secret.png", "/tmp/file.png", "assets/../secret.png", "assets\\\\x.png", "https://x/y"],
+    ["../secret.png", "/tmp/file.png", "assets/../secret.png", "assets\\\\x.png", "https://x/y", "assets/%2e%2e/secret.png", "assets/file.png#fragment"],
 )
 def test_attachment_link_rejects_unsafe_paths(value: str) -> None:
     with pytest.raises(ValueError):
@@ -59,3 +59,45 @@ def test_attachment_link_rejects_unsafe_paths(value: str) -> None:
 
 def test_attachment_link_accepts_portable_relative_path() -> None:
     assert validate_asset_link("assets/diagrams/schematic.png") == "assets/diagrams/schematic.png"
+
+
+
+def test_frontmatter_unknown_fields_and_task_checkboxes_round_trip(tmp_path: Path) -> None:
+    raw = """---
+id: stable-id
+title: Compatibility
+tags:
+  - obsidian
+custom:
+  nested: true
+  list:
+    - one
+    - two
+---
+- [ ] pending task
+- [x] completed task
+See [[Another Note|alias]].
+"""
+    note = Note.from_markdown(raw)
+    with Vault(tmp_path / "vault") as vault:
+        path = vault.create_note(note)
+        saved = vault.read_note(path)
+
+    reparsed = Note.from_markdown(saved.to_markdown())
+    assert reparsed.metadata["custom"] == {
+        "nested": True,
+        "list": ["one", "two"],
+    }
+    assert "- [ ] pending task" in reparsed.body
+    assert "- [x] completed task" in reparsed.body
+    assert "[[Another Note|alias]]" in reparsed.body
+
+
+def test_malformed_frontmatter_is_not_indexed_or_rewritten(tmp_path: Path) -> None:
+    with Vault(tmp_path / "vault") as vault:
+        vault.create_text("broken.md", "---\\nid: [unterminated\\n---\\nbody")
+        vault.create_note(Note.create("Healthy", "Keep this note."))
+        index = NoteIndex.build(vault)
+
+        assert [item.note.title for item in index.notes] == ["Healthy"]
+        assert vault.read_text("broken.md") == "---\\nid: [unterminated\\n---\\nbody"
