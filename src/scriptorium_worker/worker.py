@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, TextIO
@@ -29,7 +30,11 @@ SEARCH_NOTES_METHOD = "scriptorium.search_notes"
 LIST_NOTES_METHOD = "scriptorium.list_notes"
 SYNC_ACTION_METHOD = "scriptorium.sync_now"
 RESOLVE_CONFLICT_ACTION_METHOD = "scriptorium.resolve_conflict"
+REPLACE_NOTE_METHOD = "scriptorium.replace_note"
+APPEND_NOTE_METHOD = "scriptorium.append_note"
 PANE_ID = "scriptorium_pane"
+_SELECTED_NOTE_PATHS: dict[str, str] = {}
+_SELECTED_NOTE_LOCK = threading.Lock()
 MAX_CAPTURE_CHARS = 16_000
 _MISSING = object()
 
@@ -215,6 +220,125 @@ def _daily_note(vault: Vault, day: str) -> tuple[str, Note]:
 
 
 
+
+
+def _push_composer_capture(
+    host_rpc: Any,
+    session_id: str,
+    *,
+    selected_note: Note | None = None,
+) -> None:
+    actions = [
+        (
+            "scriptorium_capture",
+            {
+                "label": "Ink to Inbox",
+                "method": INK_ACTION_METHOD,
+                "icon": "inbox",
+                "tooltip": "Save the current composer draft as a new Inbox note.",
+            },
+        ),
+        (
+            "scriptorium_daily_capture",
+            {
+                "label": "Append to Daily",
+                "method": INK_DAILY_ACTION_METHOD,
+                "icon": "calendar-plus",
+                "tooltip": "Append the current composer draft to today's Daily Scroll.",
+            },
+        ),
+        (
+            "scriptorium_replace_note",
+            {
+                "label": "Replace selected note",
+                "method": REPLACE_NOTE_METHOD,
+                "icon": "save",
+                "tooltip": "Replace the selected note body with the current composer draft.",
+                "disabled": selected_note is None,
+            },
+        ),
+        (
+            "scriptorium_append_note",
+            {
+                "label": "Append to selected note",
+                "method": APPEND_NOTE_METHOD,
+                "icon": "file-plus",
+                "tooltip": "Append the current composer draft to the selected note.",
+                "disabled": selected_note is None,
+            },
+        ),
+    ]
+    for action_id, payload in actions:
+        try:
+            host_rpc.call(
+                "ui.state.set",
+                {
+                    "slot": "composer-action",
+                    "id": action_id,
+                    "session_id": session_id,
+                    "payload": payload,
+                },
+            )
+        except RpcFault:
+            host_rpc.stderr.write(
+                f"Scriptorium could not publish composer action {action_id}\n"
+            )
+
+
+def _composer_text(params: dict[str, Any], *, allow_empty: bool) -> str:
+    composer = params.get("composer")
+    if not isinstance(composer, dict) or not isinstance(composer.get("text"), str):
+        raise RpcFault(-32602, "The composer snapshot is missing")
+    text = composer["text"]
+    if len(text) > MAX_CAPTURE_CHARS or "\x00" in text:
+        raise RpcFault(-32602, "Composer text is too large or contains invalid characters")
+    if not allow_empty and not text.strip():
+        raise RpcFault(-32602, "Composer text must not be empty")
+    return text
+
+
+def _update_selected_note(
+    host_rpc: Any,
+    params: dict[str, Any],
+    *,
+    append: bool,
+) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    with _SELECTED_NOTE_LOCK:
+        path = _SELECTED_NOTE_PATHS.get(session_id) if isinstance(session_id, str) else None
+    if not path:
+        raise RpcFault(-32004, "Select a note in the Scriptorium pane first")
+    text = _composer_text(params, allow_empty=not append)
+    session, vault = _session_and_vault(host_rpc, session_id)
+    try:
+        try:
+            note = vault.read_note(path)
+        except VaultError as exc:
+            raise RpcFault(-32004, "The selected note is no longer available") from exc
+        if append:
+            separator = "" if not note.body else (
+                "" if note.body.endswith("\n\n") else "\n\n"
+            )
+            note.body = f"{note.body}{separator}{text.rstrip()}\n"
+        else:
+            note.body = text
+        vault.update_note(path, note)
+        _push_vault_pane(
+            host_rpc,
+            session_id,
+            vault,
+            selected_path=path,
+            project_root=Path(session["project_path"]),
+        )
+        return {
+            "ok": True,
+            "action": "append_note" if append else "replace_note",
+            "path": path,
+        }
+    finally:
+        vault.close()
+
+
 def _context_file_status(project_root: Path, relative_path: Any) -> str:
     if (
         not isinstance(relative_path, str)
@@ -294,7 +418,11 @@ def _push_vault_pane(
     if selected_path is not None:
         try:
             note = vault.read_note(selected_path)
+            with _SELECTED_NOTE_LOCK:
+                _SELECTED_NOTE_PATHS[session_id] = selected_path
         except VaultError:
+            with _SELECTED_NOTE_LOCK:
+                _SELECTED_NOTE_PATHS.pop(session_id, None)
             blocks.append(
                 {"kind": "note", "tone": "danger", "text": "The selected note is unavailable."}
             )
@@ -452,6 +580,8 @@ def _push_vault_pane(
                     }
                 )
     else:
+        with _SELECTED_NOTE_LOCK:
+            _SELECTED_NOTE_PATHS.pop(session_id, None)
         paths = vault.list_markdown()
         notes: list[tuple[str, Note]] = []
         for path in paths:
@@ -540,6 +670,9 @@ def _push_vault_pane(
         )
     except RpcFault:
         host_rpc.stderr.write("Scriptorium saved the note, but the pane could not refresh\n")
+
+
+    _push_composer_capture(host_rpc, session_id, selected_note=note if selected_path else None)
 
 
 def _open_note(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -635,6 +768,7 @@ def _search_notes(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
                 },
             },
         )
+        _push_composer_capture(host_rpc, session_id)
         return {"ok": True, "action": "search_notes", "count": len(matches)}
     finally:
         vault.close()
