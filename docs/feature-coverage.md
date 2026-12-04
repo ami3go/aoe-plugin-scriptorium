@@ -16,9 +16,9 @@ Status definitions:
 | Save Agent Reply | Implemented for structured-agent last-turn API | Yes | Pending | Verify on live structured sessions |
 | Session/worktree/file context links | Partially implemented: persisted, deduplicated, displayed; project-file stale status is shown | Yes | Pending | Direct session/file navigation is not exposed by the current AoE plugin host API |
 | Markdown frontmatter preservation | Implemented: unknown fields and task checkboxes round-trip | Yes | Pending | Live AoE Markdown renderer verification |
-| Tags and wikilink index | Implemented: tag-filter rows and resolved wikilink navigation in note pane | Yes | Pending | Free-text search UI and live host verification |
+| Tags and wikilink index | Implemented: tag filters, composer-driven free-text search, and resolved wikilink navigation | Yes | Pending | In-pane search field and live host verification |
 | Attachment handling | Partially implemented | Path validation only | Pending | Import/copy, asset browser, preview |
-| Right-side pane | Partially implemented: browser, preview, tag filters, wikilink navigation, composer-based replace/append, sync/conflict actions | Yes | Pending | Inline editor, free-text search field, live host verification |
+| Right-side pane | Partially implemented: browser, preview, tag filters, composer search, wikilink navigation, composer-based replace/append, sync/conflict actions | Yes | Pending | Inline editor, in-pane search field, live host verification |
 | Git sync queue | Implemented: private index, serialized lock, offline queue, dirty-worktree guard, safe local refresh | Yes | Pending | Live AoE install and real remote verification |
 | Git conflict recovery | Implemented: base/local/remote snapshots, explicit per-note local/remote choice, no automatic body merge | Yes | Pending | Live AoE UI and interruption smoke tests |
 | Packaging/build | Implemented; CI parses and executes manifest build steps, launches worker, and checks JSON-RPC | Yes | Pending | Verify actual AoE install/update lifecycle on AoE host |
