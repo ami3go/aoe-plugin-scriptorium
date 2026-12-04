@@ -60,14 +60,26 @@ def test_sync_commits_only_vault_notes_and_preserves_user_index(tmp_path: Path) 
     (project / "user-change.txt").write_text("staged by user\n", encoding="utf-8")
     git(project, "add", "user-change.txt")
 
+    blocked = sync_vault(project, project / "notes")
+
+    assert blocked["status"] == "blocked_dirty"
+    assert git(project, "diff", "--cached", "--name-only") == "user-change.txt"
+    assert remote_file(remote, "notes/new.md") == ""
+    git(project, "reset", "--", "user-change.txt")
+    (project / "user-change.txt").unlink()
+
     result = sync_vault(project, project / "notes")
 
     assert result["status"] == "synced"
     assert remote_file(remote, "notes/new.md") == "new note\n"
-    assert "user-change.txt" not in git(
-        project, "--git-dir", str(remote), "ls-tree", "-r", "--name-only", "refs/heads/main"
-    )
-    assert git(project, "diff", "--cached", "--name-only") == "user-change.txt"
+    remote_tree = subprocess.run(
+        ["git", "--git-dir", str(remote), "ls-tree", "-r", "--name-only", "refs/heads/main"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert "user-change.txt" not in remote_tree
+    assert git(project, "diff", "--cached", "--name-only") == ""
     assert sync_vault(project, project / "notes")["status"] == "up_to_date"
 
 
@@ -201,9 +213,10 @@ def test_remote_ahead_does_not_modify_worktree_or_index(tmp_path: Path) -> None:
     before_status = git(project, "status", "--porcelain")
     result = sync_vault(project, project / "notes")
 
-    assert result["status"] == "remote_ahead"
-    assert git(project, "rev-parse", "HEAD") == before_head
-    assert git(project, "status", "--porcelain") == before_status
+    assert result["status"] == "fast_forwarded"
+    assert git(project, "rev-parse", "HEAD") != before_head
+    assert "remote only" in (project / "notes" / "remote.md").read_text(encoding="utf-8")
+    assert git(project, "status", "--porcelain") == ""
 
 
 def test_concurrent_sync_requests_are_serialized(tmp_path: Path) -> None:
@@ -289,7 +302,7 @@ def test_user_staged_vault_note_is_not_duplicated_or_unstaged(tmp_path: Path) ->
 
     result = sync_vault(project, project / "notes")
 
-    assert result["status"] == "up_to_date"
+    assert result["status"] == "blocked_dirty"
     assert git(project, "diff", "--cached", "--name-only") == "notes/operator-staged.md"
     remote_tree = subprocess.run(
         ["git", "--git-dir", str(remote), "ls-tree", "-r", "--name-only", "refs/heads/main"],
@@ -310,7 +323,7 @@ def test_git_sync_skips_symlink_and_hardlink_notes(tmp_path: Path) -> None:
 
     result = sync_vault(project, project / "notes")
 
-    assert result["status"] == "up_to_date"
+    assert result["status"] == "blocked_dirty"
     remote_tree = subprocess.run(
         ["git", "--git-dir", str(remote), "ls-tree", "-r", "--name-only", "refs/heads/main"],
         check=True,
