@@ -27,7 +27,7 @@ def test_non_object_roots_are_invalid_requests(payload: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "request",
+    "rpc_envelope",
     [
         {"method": worker.JSONRPC_METHOD, "id": 1},
         {"jsonrpc": "1.0", "method": worker.JSONRPC_METHOD, "id": 1},
@@ -36,8 +36,8 @@ def test_non_object_roots_are_invalid_requests(payload: str) -> None:
         {"jsonrpc": "2.0", "method": worker.JSONRPC_METHOD, "id": []},
     ],
 )
-def test_invalid_json_rpc_envelopes_are_rejected(request: dict[str, Any]) -> None:
-    response = worker.process_request(request)
+def test_invalid_json_rpc_envelopes_are_rejected(rpc_envelope: dict[str, Any]) -> None:
+    response = worker.process_request(rpc_envelope)
     assert response is not None
     assert response["error"]["code"] == -32600
 
