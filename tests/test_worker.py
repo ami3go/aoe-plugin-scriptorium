@@ -96,6 +96,7 @@ def test_ink_creates_durable_inbox_note(project: Path) -> None:
         "sessions.list",
         "config.get",
         "ui.state.set",
+        "ui.state.set",
     ]
 
 
