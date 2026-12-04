@@ -228,9 +228,6 @@ def _push_composer_capture(
     *,
     selected_note: Note | None = None,
 ) -> None:
-    if selected_note is None:
-        with _SELECTED_NOTE_LOCK:
-            _SELECTED_NOTE_PATHS.pop(session_id, None)
     actions = [
         (
             "scriptorium_capture",
@@ -777,6 +774,8 @@ def _search_notes(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
                 },
             },
         )
+        with _SELECTED_NOTE_LOCK:
+            _SELECTED_NOTE_PATHS.pop(session_id, None)
         _push_composer_capture(host_rpc, session_id)
         return {"ok": True, "action": "search_notes", "count": len(matches)}
     finally:
@@ -882,8 +881,7 @@ def dispatch_command(
     if command_id == "ink":
         if "text" in params or "composer" in params:
             return _ink(_require_host(host_rpc), params)
-        _push_composer_capture(_require_host(host_rpc), params.get("session_id"))
-        return {"ok": True, "action": "ink_ready"}
+        return _list_notes(_require_host(host_rpc), params)
     if command_id == "save_reply":
         return _save_reply(_require_host(host_rpc), params)
     if command_id == "link_context":
@@ -1012,7 +1010,7 @@ def process_request(
         ):
             session_id = params.get("session_id")
             if isinstance(session_id, str) and session_id:
-                _push_composer_capture(host_rpc, session_id)
+                _list_notes(host_rpc, {"session_id": session_id})
         return None
     if method != JSONRPC_METHOD:
         return None if notification else _error(req_id, -32601, "Method not found")
