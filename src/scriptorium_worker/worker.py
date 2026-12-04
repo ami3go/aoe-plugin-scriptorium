@@ -411,8 +411,8 @@ def _link_context(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
         not isinstance(file_path, str)
         or not file_path
         or file_path.startswith("/")
-        or "\\\\" in file_path
-        or "\\x00" in file_path
+        or "\\" in file_path
+        or "\x00" in file_path
         or any(part in {"", ".", ".."} for part in file_path.split("/"))
     ):
         raise RpcFault(-32602, "File context must be a clean project-relative path")
@@ -431,7 +431,7 @@ def _link_context(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
 
         additions: list[dict[str, str]] = [
             {"kind": "session", "session_id": session_id},
-            {"kind": "worktree", "name": project_root.name},
+            {"kind": "worktree", "name": project_root.name, "fingerprint": hashlib.sha256(str(project_root).encode()).hexdigest()[:16]},
         ]
         if file_path is not None:
             candidate = (project_root / Path(*PurePosixPath(file_path).parts)).resolve(strict=True)
