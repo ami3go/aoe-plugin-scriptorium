@@ -14,6 +14,7 @@ import json
 import os
 import re
 import subprocess
+import stat
 import tempfile
 import uuid
 from collections.abc import Iterator
@@ -54,6 +55,16 @@ def _git(
             "GIT_OPTIONAL_LOCKS": "0",
         }
     )
+    for key in (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_PREFIX",
+    ):
+        process_env.pop(key, None)
     if env:
         process_env.update(env)
     try:
@@ -89,6 +100,13 @@ def _repo_paths(project_root: Path, vault_root: Path) -> tuple[Path, Path, Path]
     repo = Path(_out(root_result)).resolve(strict=True)
     if not vault.is_relative_to(repo) or vault == repo:
         raise GitSyncError("Vault must be a child directory of the Git repository")
+    if ".git" in vault.relative_to(repo).parts:
+        raise GitSyncError("Vault cannot be placed inside Git metadata")
+    vault_repo = Path(
+        _out(_git(vault, ["rev-parse", "--show-toplevel"]))
+    ).resolve(strict=True)
+    if vault_repo != repo:
+        raise GitSyncError("Vault cannot cross into a nested Git repository")
     common_text = _out(_git(project, ["rev-parse", "--git-common-dir"]))
     common = Path(common_text)
     if not common.is_absolute():
@@ -128,14 +146,24 @@ def _branch_info(repo: Path) -> tuple[str, str | None, str | None]:
     if branch_result.returncode:
         raise GitSyncError("Git sync requires an attached branch; detached HEAD is not supported")
     branch = _out(branch_result)
-    if not _BRANCH_RE.fullmatch(branch) or ".." in branch or branch.endswith("/"):
+    if (
+        not _BRANCH_RE.fullmatch(branch)
+        or ".." in branch
+        or branch.endswith("/")
+        or _git(repo, ["check-ref-format", f"refs/heads/{branch}"], check=False).returncode
+    ):
         raise GitSyncError("Current Git branch name is not safe for synchronization")
     remote_result = _git(repo, ["config", "--get", f"branch.{branch}.remote"], check=False)
     merge_result = _git(repo, ["config", "--get", f"branch.{branch}.merge"], check=False)
     remote = _out(remote_result) if remote_result.returncode == 0 else None
     merge_ref = _out(merge_result) if merge_result.returncode == 0 else None
-    if merge_ref and not merge_ref.startswith("refs/heads/"):
-        raise GitSyncError("Configured upstream must be a remote branch")
+    if merge_ref and (
+        not merge_ref.startswith("refs/heads/")
+        or _git(repo, ["check-ref-format", merge_ref], check=False).returncode
+    ):
+        raise GitSyncError("Configured upstream must be a valid remote branch")
+    if remote and remote.startswith("-"):
+        raise GitSyncError("Configured Git remote name is not safe for synchronization")
     return branch, remote, merge_ref
 
 
@@ -296,7 +324,7 @@ def _read_conflict_record(path: Path) -> dict[str, Any]:
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         info = os.fstat(fd)
-        if not os.path.isfile(path) or info.st_nlink != 1:
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise GitSyncError("Conflict record is not a regular, unlinked file")
         with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as handle:
             value = json.load(handle)
