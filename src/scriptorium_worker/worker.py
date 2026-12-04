@@ -341,6 +341,227 @@ def _update_selected_note(
         vault.close()
 
 
+
+
+def _daily_scroll(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    session, vault = _session_and_vault(host_rpc, session_id)
+    try:
+        day = datetime.now().astimezone().date().isoformat()
+        path, note = _daily_note(vault, day)
+        _push_vault_pane(
+            host_rpc,
+            session_id,
+            vault,
+            selected_path=path,
+            project_root=Path(session["project_path"]),
+        )
+        return {"ok": True, "action": "daily_scroll", "path": path, "note_id": note.id}
+    finally:
+        vault.close()
+
+
+def _ink(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    text = params.get("text")
+    if text is None:
+        composer = params.get("composer")
+        text = composer.get("text") if isinstance(composer, dict) else None
+    if not isinstance(text, str) or not text.strip() or len(text) > MAX_CAPTURE_CHARS:
+        raise RpcFault(-32602, "Ink requires non-empty text of at most 16000 characters")
+    if "\x00" in text:
+        raise RpcFault(-32602, "Ink text contains an invalid character")
+
+    target = params.get("target", "inbox")
+    if not isinstance(target, str) or target not in {"inbox", "daily"}:
+        raise RpcFault(-32602, "Ink target must be inbox or daily")
+
+    session, vault = _session_and_vault(host_rpc, session_id)
+    try:
+        if target == "daily":
+            day = datetime.now().astimezone().date().isoformat()
+            path, note = _daily_note(vault, day)
+            timestamp = datetime.now().astimezone().strftime("%H:%M")
+            separator = "\n\n" if note.body.strip() else ""
+            note.body = (
+                f"{note.body.rstrip()}{separator}## {timestamp}\n\n{text.strip()}\n"
+            )
+            vault.update_note(path, note)
+        else:
+            title = params.get("title")
+            if not isinstance(title, str) or not title.strip():
+                title = next(
+                    (
+                        line.strip().lstrip("#").strip()
+                        for line in text.splitlines()
+                        if line.strip()
+                    ),
+                    "Quick capture",
+                )[:100]
+            note = Note.create(title, text.rstrip() + "\n", tags=["inbox"])
+            path = vault.create_note(note, folder="inbox")
+
+        _push_vault_pane(
+            host_rpc,
+            session_id,
+            vault,
+            selected_path=path,
+            project_root=Path(session["project_path"]),
+        )
+        return {"ok": True, "action": "ink", "path": path, "note_id": note.id}
+    finally:
+        vault.close()
+
+
+def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    if not isinstance(session_id, str) or not session_id:
+        raise RpcFault(-32602, "A session_id is required")
+
+    turn = host_rpc.call("sessions.last_turn.get", {"session_id": session_id})
+    if not isinstance(turn, dict):
+        raise RpcFault(-32603, "AoE returned an invalid transcript response")
+    turn_id = turn.get("turn_id")
+    text = turn.get("text")
+    if not isinstance(turn_id, str) or not turn_id:
+        raise RpcFault(-32603, "AoE returned an invalid turn identifier")
+    if not isinstance(text, str) or not text.strip():
+        raise RpcFault(-32004, "The session has no completed text reply to save")
+
+    session, vault = _session_and_vault(host_rpc, session_id)
+    try:
+        turn_key = json.dumps([session_id, turn_id], ensure_ascii=False, separators=(",", ":"))
+        digest = hashlib.sha256(turn_key.encode()).hexdigest()[:20]
+        path = f"scrolls/agent-reply-{digest}.md"
+        try:
+            existing = vault.read_note(path)
+        except VaultNotFound:
+            existing = None
+        if existing is not None:
+            if (
+                existing.metadata.get("turn_id") == turn_id
+                and existing.metadata.get("session") == session_id
+            ):
+                _push_vault_pane(
+                    host_rpc,
+                    session_id,
+                    vault,
+                    selected_path=path,
+                    project_root=Path(session["project_path"]),
+                )
+                return {"ok": True, "action": "save_reply", "path": path, "duplicate": True}
+            raise RpcFault(-32009, "An unrelated note already occupies the reply path")
+
+        ended_at = turn.get("at")
+        stamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
+        note = Note.create(
+            f"Agent reply — {stamp}",
+            text.rstrip() + "\n",
+            tags=["agent", "reply"],
+            source="agent",
+            session_id=session_id,
+        )
+        note.metadata["turn_id"] = turn_id
+        if isinstance(ended_at, str):
+            note.metadata["turn_ended_at"] = ended_at
+        note.metadata["truncated"] = bool(turn.get("truncated", False))
+        note.metadata["mid_turn"] = bool(turn.get("mid_turn", False))
+        try:
+            vault.create_text(path, note.to_markdown())
+        except VaultConflict:
+            existing = vault.read_note(path)
+            if (
+                existing.metadata.get("turn_id") != turn_id
+                or existing.metadata.get("session") != session_id
+            ):
+                raise RpcFault(-32009, "An unrelated note already occupies the reply path")
+            _push_vault_pane(
+                host_rpc,
+                session_id,
+                vault,
+                selected_path=path,
+                project_root=Path(session["project_path"]),
+            )
+            return {"ok": True, "action": "save_reply", "path": path, "duplicate": True}
+        _push_vault_pane(
+            host_rpc,
+            session_id,
+            vault,
+            selected_path=path,
+            project_root=Path(session["project_path"]),
+        )
+        return {"ok": True, "action": "save_reply", "path": path, "duplicate": False}
+    finally:
+        vault.close()
+
+
+def _link_context(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    note_path = params.get("note_path")
+    file_path = params.get("file_path")
+    if not isinstance(note_path, str) or not note_path:
+        raise RpcFault(-32602, "Link Context requires a vault-relative note path")
+
+    session, vault = _session_and_vault(host_rpc, session_id)
+    project_root = Path(session["project_path"]).resolve(strict=True)
+    try:
+        try:
+            note = vault.read_note(note_path)
+        except VaultError as exc:
+            raise RpcFault(-32004, "The note to link was not found") from exc
+
+        additions: list[dict[str, Any]] = [
+            {"kind": "session", "session_id": session_id},
+            {
+                "kind": "worktree",
+                "name": project_root.name,
+                "fingerprint": hashlib.sha256(str(project_root).encode()).hexdigest()[:16],
+            },
+        ]
+        if file_path is not None:
+            if (
+                not isinstance(file_path, str)
+                or not file_path
+                or "\\" in file_path
+                or "\x00" in file_path
+                or PurePosixPath(file_path).is_absolute()
+                or any(part in {"", ".", ".."} for part in file_path.split("/"))
+            ):
+                raise RpcFault(-32602, "File context must be a clean project-relative path")
+            try:
+                candidate = (
+                    project_root / Path(*PurePosixPath(file_path).parts)
+                ).resolve(strict=True)
+            except OSError as exc:
+                raise RpcFault(-32004, "File context is unavailable") from exc
+            if not candidate.is_relative_to(project_root) or not candidate.is_file():
+                raise RpcFault(-32602, "File context is outside the project or is not a file")
+            additions.append({"kind": "file", "path": file_path})
+
+        current = note.metadata.get("context_links", [])
+        normalized = [item for item in current if isinstance(item, dict)] if isinstance(current, list) else []
+        for addition in additions:
+            if addition not in normalized:
+                normalized.append(addition)
+        note.metadata["context_links"] = normalized
+        vault.update_note(note_path, note)
+        _push_vault_pane(
+            host_rpc,
+            session_id,
+            vault,
+            selected_path=note_path,
+            project_root=project_root,
+        )
+        return {
+            "ok": True,
+            "action": "link_context",
+            "path": note_path,
+            "link_count": len(normalized),
+        }
+    finally:
+        vault.close()
+
+
 def _context_file_status(project_root: Path, relative_path: Any) -> str:
     if (
         not isinstance(relative_path, str)
