@@ -105,6 +105,7 @@ def test_ink_creates_durable_inbox_note(project: Path) -> None:
         "config.get",
         "ui.state.set",
         "ui.state.set",
+        "ui.state.set",
     ]
 
 
@@ -135,13 +136,21 @@ def test_daily_scroll_is_idempotent_and_pushes_pane(project: Path) -> None:
         assert len([name for name in vault.list_markdown() if name.startswith("daily/")]) == 1
     ui_calls = [params for method, params in host.calls if method == "ui.state.set"]
     pane_call = next(params for params in ui_calls if params["slot"] == "pane")
-    capture_call = next(
+    capture_calls = [
         params for params in ui_calls if params["slot"] == "composer-action"
-    )
+    ]
     assert pane_call["id"] == worker.PANE_ID
     assert pane_call["session_id"] == "session-1"
-    assert capture_call["id"] == "scriptorium_capture"
-    assert capture_call["payload"]["method"] == worker.INK_ACTION_METHOD
+    inbox_action = next(
+        params for params in capture_calls if params["id"] == "scriptorium_capture"
+    )
+    daily_action = next(
+        params
+        for params in capture_calls
+        if params["id"] == "scriptorium_daily_capture"
+    )
+    assert inbox_action["payload"]["method"] == worker.INK_ACTION_METHOD
+    assert daily_action["payload"]["method"] == worker.INK_DAILY_ACTION_METHOD
 
 
 def test_save_reply_persists_agent_turn_and_is_idempotent(project: Path) -> None:
@@ -327,21 +336,9 @@ def test_lifecycle_created_publishes_composer_action(project: Path) -> None:
     }
 
     assert worker.process_request(request, host) is None
-    assert host.calls == [
-        (
-            "ui.state.set",
-            {
-                "slot": "composer-action",
-                "id": "scriptorium_capture",
-                "session_id": "session-1",
-                "payload": {
-                    "label": "Ink to Scriptorium",
-                    "method": worker.INK_ACTION_METHOD,
-                    "icon": "notebook-pen",
-                    "tooltip": "Save the current composer draft as a Markdown note",
-                },
-            },
-        )
+    assert [params["id"] for method, params in host.calls if method == "ui.state.set"] == [
+        "scriptorium_capture",
+        "scriptorium_daily_capture",
     ]
 
 
@@ -370,6 +367,9 @@ def test_manifest_declares_required_grants_and_ui_slots() -> None:
         "pane",
         "composer-action",
     }
+    assert {
+        item["id"] for item in manifest["ui"] if item["slot"] == "composer-action"
+    } == {"scriptorium_capture", "scriptorium_daily_capture"}
     vault_setting = next(
         item for item in manifest["settings"] if item["key"] == "vault_path"
     )
@@ -394,3 +394,20 @@ def test_same_turn_id_in_another_session_is_not_treated_as_duplicate(project: Pa
     assert result["duplicate"] is False
     with Vault(project / "notes") as vault:
         assert len(vault.list_markdown()) == 2
+
+
+
+def test_daily_composer_action_appends_to_daily_scroll(project: Path) -> None:
+    host = FakeHost(project)
+    request = {
+        "jsonrpc": "2.0",
+        "method": worker.INK_DAILY_ACTION_METHOD,
+        "params": {"session_id": "session-1", "composer": {"text": "Daily thought"}},
+    }
+
+    assert worker.process_request(request, host) is None
+    with Vault(project / "notes") as vault:
+        paths = vault.list_markdown()
+        assert len(paths) == 1
+        assert paths[0].startswith("daily/")
+        assert "Daily thought" in vault.read_note(paths[0]).body
