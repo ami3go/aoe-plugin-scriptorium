@@ -251,7 +251,8 @@ def _reset_conflicts_with_ignored_files(repo: Path, commit: str) -> list[str]:
     target_paths = _nul_paths(
         _git(repo, ["ls-tree", "-r", "--name-only", "-z", commit])
     )
-    return sorted(ignored & target_paths)
+    target_folded = {path.casefold() for path in target_paths}
+    return sorted(path for path in ignored if path.casefold() in target_folded)
 
 
 
