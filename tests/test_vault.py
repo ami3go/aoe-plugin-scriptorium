@@ -14,6 +14,7 @@ from scriptorium_worker.vault import (
     VaultFormatError,
     VaultNotFound,
     VaultSecurityError,
+    VaultError,
 )
 
 
@@ -174,5 +175,5 @@ def test_markdown_listing_does_not_follow_symlink_directories(
 def test_closed_vault_rejects_operations(tmp_path: Path) -> None:
     instance = Vault(tmp_path / "notes")
     instance.close()
-    with pytest.raises(Exception):
+    with pytest.raises(VaultError):
         instance.read_text("note.md")
