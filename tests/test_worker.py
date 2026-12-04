@@ -411,3 +411,41 @@ def test_daily_composer_action_appends_to_daily_scroll(project: Path) -> None:
         assert len(paths) == 1
         assert paths[0].startswith("daily/")
         assert "Daily thought" in vault.read_note(paths[0]).body
+
+
+
+def test_link_context_persists_multiple_deduplicated_contexts(project: Path) -> None:
+    host = FakeHost(project)
+    source = project / "src"
+    source.mkdir()
+    target = source / "worker.py"
+    target.write_text("print('hello')", encoding="utf-8")
+    with Vault(project / "notes") as vault:
+        note = Note.create("Design note", "Related implementation.")
+        path = vault.create_note(note)
+
+    first = _dispatch(host, "link_context", note_path=path, file_path="src/worker.py")
+    second = _dispatch(host, "link_context", note_path=path, file_path="src/worker.py")
+
+    assert first["ok"] is True
+    assert second["ok"] is True
+    with Vault(project / "notes") as vault:
+        saved = vault.read_note(path)
+    links = saved.metadata["context_links"]
+    assert {"kind": "session", "session_id": "session-1"} in links
+    assert {"kind": "worktree", "name": "project"} in links
+    assert {"kind": "file", "path": "src/worker.py"} in links
+    assert len(links) == 3
+
+
+def test_link_context_rejects_traversal_and_missing_files(project: Path) -> None:
+    host = FakeHost(project)
+    with Vault(project / "notes") as vault:
+        path = vault.create_note(Note.create("Design note", "Body"))
+
+    with pytest.raises(worker.RpcFault):
+        _dispatch(host, "link_context", note_path=path, file_path="../secret")
+    with pytest.raises(worker.RpcFault):
+        _dispatch(host, "link_context", note_path=path, file_path="missing.py")
+    with Vault(project / "notes") as vault:
+        assert vault.read_note(path).metadata.get("context_links", []) == []
