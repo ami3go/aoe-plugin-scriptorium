@@ -137,6 +137,6 @@ The CI workflow also builds wheel/sdist artifacts and performs an isolated wheel
 ## Release verification status
 
 Automated tests and packaging checks do not prove compatibility with a running AoE daemon.
-Before release, run the checklist in docs/release-checklist.md on each supported host surface.
+See docs/feature-coverage.md for the implementation/test matrix. Before release, run the checklist in docs/release-checklist.md on each supported host surface.
 Until that is recorded, live TUI/web dashboard compatibility and interactive behavior
 remain unverified.
