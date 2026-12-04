@@ -64,7 +64,13 @@ def test_sync_commits_only_vault_notes_and_preserves_user_index(tmp_path: Path) 
 
     assert blocked["status"] == "blocked_dirty"
     assert git(project, "diff", "--cached", "--name-only") == "user-change.txt"
-    assert remote_file(remote, "notes/new.md") == ""
+    blocked_tree = subprocess.run(
+        ["git", "--git-dir", str(remote), "ls-tree", "-r", "--name-only", "refs/heads/main"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert "notes/new.md" not in blocked_tree
     git(project, "reset", "--", "user-change.txt")
     (project / "user-change.txt").unlink()
 
@@ -194,7 +200,7 @@ def test_local_queue_survives_later_upstream_configuration(tmp_path: Path) -> No
     assert remote_file(remote, "notes/queued.md") == "queued\n"
 
 
-def test_remote_ahead_does_not_modify_worktree_or_index(tmp_path: Path) -> None:
+def test_remote_ahead_fast_forwards_clean_worktree(tmp_path: Path) -> None:
     project, remote = make_remote(tmp_path)
     other = tmp_path / "other"
     subprocess.run(
@@ -210,7 +216,6 @@ def test_remote_ahead_does_not_modify_worktree_or_index(tmp_path: Path) -> None:
     git(other, "push", "origin", "main")
 
     before_head = git(project, "rev-parse", "HEAD")
-    before_status = git(project, "status", "--porcelain")
     result = sync_vault(project, project / "notes")
 
     assert result["status"] == "fast_forwarded"
@@ -314,7 +319,7 @@ def test_user_staged_vault_note_is_not_duplicated_or_unstaged(tmp_path: Path) ->
 
 
 
-def test_git_sync_skips_symlink_and_hardlink_notes(tmp_path: Path) -> None:
+def test_git_sync_blocks_symlink_and_hardlink_notes(tmp_path: Path) -> None:
     project, remote = make_remote(tmp_path)
     outside = tmp_path / "outside.md"
     outside.write_text("outside data\n", encoding="utf-8")
