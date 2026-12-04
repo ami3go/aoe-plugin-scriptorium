@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import importlib
 import io
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from scriptorium_worker import worker
-from scriptorium_worker.vault import Note, Vault, VaultNotFound
+from scriptorium_worker.vault import Vault
+
+tomllib = importlib.import_module("tomllib" if sys.version_info >= (3, 11) else "tomli")
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class FakeHost:
@@ -222,6 +227,34 @@ def test_ink_validates_payload_and_target(project: Path) -> None:
         worker.dispatch_command(_command("ink", text="x" * 16_001), host)
 
 
+def test_composer_action_method_captures_click_scoped_draft(project: Path) -> None:
+    host = FakeHost(project)
+    request = {
+        "jsonrpc": "2.0",
+        "method": worker.INK_ACTION_METHOD,
+        "params": {"session_id": "session-1", "composer": {"text": "Draft to capture"}},
+    }
+
+    assert worker.process_request(request, host) is None
+    with Vault(project / "notes") as vault:
+        paths = vault.list_markdown()
+        assert len(paths) == 1
+        assert vault.read_note(paths[0]).body == "Draft to capture\n"
+
+
+def test_palette_ink_command_arms_composer_capture(project: Path) -> None:
+    host = FakeHost(project)
+
+    result = worker.dispatch_command(_command("ink"), host)
+
+    assert result == {"ok": True, "action": "ink_ready"}
+    assert any(
+        params.get("slot") == "composer-action"
+        for method, params in host.calls
+        if method == "ui.state.set"
+    )
+
+
 def test_command_notification_never_emits_a_response(project: Path) -> None:
     host = FakeHost(project)
     request = {
@@ -306,7 +339,7 @@ def test_lifecycle_created_publishes_composer_action(project: Path) -> None:
                 "session_id": "session-1",
                 "payload": {
                     "label": "Ink to Scriptorium",
-                    "method": "ink",
+                    "method": worker.INK_ACTION_METHOD,
                     "icon": "notebook-pen",
                     "tooltip": "Save the current composer draft as a Markdown note",
                 },
@@ -322,3 +355,23 @@ def test_lifecycle_notification_without_host_does_not_crash() -> None:
         "params": {"session_id": "session-1", "kind": "created"},
     }
     assert worker.process_request(request) is None
+
+
+
+def test_manifest_declares_required_grants_and_ui_slots() -> None:
+    manifest = tomllib.loads((ROOT / "aoe-plugin.toml").read_text(encoding="utf-8"))
+
+    assert set(manifest["capabilities"]) == {
+        "runtime.worker",
+        "fs.read",
+        "fs.write",
+        "session.read",
+        "session.transcript.read",
+        "composer.read",
+    }
+    assert {item["slot"] for item in manifest["ui"]} == {
+        "pane",
+        "composer-action",
+    }
+    vault_setting = next(item for item in manifest["settings"] if item["key"] == "vault_path")
+    assert vault_setting["per_project"] is True
