@@ -2,7 +2,7 @@ id = "dev.ami3go.scriptorium"
 name = "Scriptorium"
 version = "0.1.0"
 api_version = 33
-aoe_version = ">=1.11.0, <2.0.0"
+aoe_version = ">=1.26.0, <2.0.0"
 description = "Session-linked Markdown notes for Agent of Empires, with an Obsidian-compatible project vault."
 
 # The worker code confines vault operations to the configured project path.
