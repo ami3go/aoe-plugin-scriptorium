@@ -228,6 +228,9 @@ def _push_composer_capture(
     *,
     selected_note: Note | None = None,
 ) -> None:
+    if selected_note is None:
+        with _SELECTED_NOTE_LOCK:
+            _SELECTED_NOTE_PATHS.pop(session_id, None)
     actions = [
         (
             "scriptorium_capture",
