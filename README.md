@@ -18,7 +18,7 @@ The standalone Markdown vault engine and the first durable capture workflows are
 
 ## Remaining MVP work
 
-- The right-side pane now browses Inbox, Daily Scrolls, notes and agent replies; selecting a row opens a note preview, with actions to return to the list and sync. Search and editing existing notes remain planned.
+- The right-side pane now browses Inbox, Daily Scrolls, notes and agent replies; selecting a row opens a preview, with tag filters, wikilink navigation, sync and conflict actions. Composer actions can replace or append to the selected note body. A full inline editor and free-text search field remain planned.
 - Note-to-session/worktree/file context linking is implemented through the link_context command; links are stored as additive frontmatter metadata and file paths are project-relative.
 - Git sync uses a per-repository file lock and isolated index; it commits only Markdown inside the configured vault, queues offline commits, and requires explicit local/remote selection for conflicting notes. Sync status and conflict resolution are exposed through worker commands.
 - Attachment import and a rich Markdown editor/preview remain planned. The read-only Markdown index supports frontmatter tags, inline tags, wikilink extraction/resolution, and safe relative assets/ link validation.
