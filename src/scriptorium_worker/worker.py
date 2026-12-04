@@ -420,12 +420,16 @@ def process_request(
     if not isinstance(params, (dict, list)):
         return None if notification else _error(req_id, -32602, "Invalid params")
     if method == "session.lifecycle.changed" and notification:
-        if isinstance(params, dict) and params.get("kind") in {
-            "created", "unarchived", "restored", "workspace_changed"
-        }:
+        if (
+            host_rpc is not None
+            and isinstance(params, dict)
+            and params.get("kind") in {
+                "created", "unarchived", "restored", "workspace_changed"
+            }
+        ):
             session_id = params.get("session_id")
             if isinstance(session_id, str) and session_id:
-                _push_composer_capture(_require_host(host_rpc), session_id)
+                _push_composer_capture(host_rpc, session_id)
         return None
     if method != JSONRPC_METHOD:
         return None if notification else _error(req_id, -32601, "Method not found")
