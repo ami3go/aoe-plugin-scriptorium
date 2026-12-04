@@ -434,7 +434,12 @@ def _link_context(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
             {"kind": "worktree", "name": project_root.name, "fingerprint": hashlib.sha256(str(project_root).encode()).hexdigest()[:16]},
         ]
         if file_path is not None:
-            candidate = (project_root / Path(*PurePosixPath(file_path).parts)).resolve(strict=True)
+            try:
+                candidate = (
+                    project_root / Path(*PurePosixPath(file_path).parts)
+                ).resolve(strict=True)
+            except OSError as exc:
+                raise RpcFault(-32004, "File context is unavailable") from exc
             if not candidate.is_relative_to(project_root) or not candidate.is_file():
                 raise RpcFault(-32602, "File context is outside the project or is not a file")
             additions.append({"kind": "file", "path": file_path})
