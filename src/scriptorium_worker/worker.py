@@ -213,6 +213,26 @@ def _daily_note(vault: Vault, day: str) -> tuple[str, Note]:
 
 
 
+
+
+def _context_file_status(project_root: Path, relative_path: Any) -> str:
+    if (
+        not isinstance(relative_path, str)
+        or not relative_path
+        or "\\" in relative_path
+        or "\x00" in relative_path
+        or PurePosixPath(relative_path).is_absolute()
+        or any(part in {"", ".", ".."} for part in relative_path.split("/"))
+    ):
+        return "stale"
+    try:
+        root = project_root.resolve(strict=True)
+        target = (root / Path(*PurePosixPath(relative_path).parts)).resolve(strict=False)
+        return "available" if target.is_relative_to(root) and target.is_file() else "stale"
+    except OSError:
+        return "stale"
+
+
 def _push_vault_pane(
     host_rpc: Any,
     session_id: str,
@@ -222,6 +242,7 @@ def _push_vault_pane(
     notice: str | None = None,
     notice_tone: str = "neutral",
     conflicts: list[dict[str, Any]] | None = None,
+    project_root: Path | None = None,
 ) -> None:
     """Render a navigable note browser or selected-note preview using AoE pane blocks."""
     blocks: list[dict[str, Any]] = [{"kind": "heading", "text": "Scriptorium vault"}]
@@ -328,6 +349,12 @@ def _push_vault_pane(
                                         "kind": "row",
                                         "label": "File",
                                         "value": link.get("path", ""),
+                                        "sublabel": (
+                                            "available"
+                                            if project_root is not None
+                                            and _context_file_status(project_root, link.get("path")) == "available"
+                                            else "stale or unavailable"
+                                        ),
                                         "icon": "file",
                                     }
                                     for link in note.metadata.get("context_links", [])
@@ -505,13 +532,13 @@ def _open_note(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     path = params.get("path")
     if not isinstance(path, str) or not path:
         raise RpcFault(-32602, "Open Note requires a vault-relative path")
-    _, vault = _session_and_vault(host_rpc, session_id)
+    session, vault = _session_and_vault(host_rpc, session_id)
     try:
         try:
             vault.read_note(path)
         except VaultError as exc:
             raise RpcFault(-32004, "The selected note could not be opened") from exc
-        _push_vault_pane(host_rpc, session_id, vault, selected_path=path)
+        _push_vault_pane(host_rpc, session_id, vault, selected_path=path, project_root=Path(session["project_path"]))
         return {"ok": True, "action": "open_note", "path": path}
     finally:
         vault.close()
@@ -519,9 +546,9 @@ def _open_note(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
 
 def _list_notes(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     session_id = params.get("session_id")
-    _, vault = _session_and_vault(host_rpc, session_id)
+    session, vault = _session_and_vault(host_rpc, session_id)
     try:
-        _push_vault_pane(host_rpc, session_id, vault)
+        _push_vault_pane(host_rpc, session_id, vault, project_root=Path(session["project_path"]))
         return {"ok": True, "action": "list_notes", "count": len(vault.list_markdown())}
     finally:
         vault.close()
@@ -594,11 +621,11 @@ def _push_composer_capture(host_rpc: Any, session_id: str) -> None:
 
 def _daily_scroll(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     session_id = params.get("session_id")
-    _, vault = _session_and_vault(host_rpc, session_id)
+    session, vault = _session_and_vault(host_rpc, session_id)
     try:
         day = datetime.now().astimezone().date().isoformat()
         path, note = _daily_note(vault, day)
-        _push_vault_pane(host_rpc, session_id, vault, selected_path=path)
+        _push_vault_pane(host_rpc, session_id, vault, selected_path=path, project_root=Path(session["project_path"]))
         _push_composer_capture(host_rpc, session_id)
         return {"ok": True, "action": "daily_scroll", "path": path, "note_id": note.id}
     finally:
@@ -620,7 +647,7 @@ def _ink(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(target, str) or target not in {"inbox", "daily"}:
         raise RpcFault(-32602, "Ink target must be inbox or daily")
 
-    _, vault = _session_and_vault(host_rpc, session_id)
+    session, vault = _session_and_vault(host_rpc, session_id)
     try:
         if target == "daily":
             day = datetime.now().astimezone().date().isoformat()
@@ -643,7 +670,7 @@ def _ink(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
             note = Note.create(title, text.rstrip() + "\n", tags=["inbox"])
             path = vault.create_note(note, folder="inbox")
 
-        _push_vault_pane(host_rpc, session_id, vault, selected_path=path)
+        _push_vault_pane(host_rpc, session_id, vault, selected_path=path, project_root=Path(session["project_path"]))
         _push_composer_capture(host_rpc, session_id)
         return {"ok": True, "action": "ink", "path": path, "note_id": note.id}
     finally:
@@ -665,7 +692,7 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(text, str) or not text.strip():
         raise RpcFault(-32004, "The session has no completed text reply to save")
 
-    _, vault = _session_and_vault(host_rpc, session_id)
+    session, vault = _session_and_vault(host_rpc, session_id)
     try:
         # Derive a stable, session-scoped filename so concurrent repeated saves
         # converge on one exclusive create instead of racing a directory scan.
@@ -780,7 +807,7 @@ def _link_context(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
                 normalized.append(dict(item))
         note.metadata["context_links"] = normalized
         vault.update_note(note_path, note)
-        _push_vault_pane(host_rpc, session_id, vault, selected_path=note_path)
+        _push_vault_pane(host_rpc, session_id, vault, selected_path=note_path, project_root=project_root)
         return {
             "ok": True,
             "action": "link_context",
@@ -801,7 +828,7 @@ def _search_notes(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
         raise RpcFault(-32602, "Search query and tag must be text")
     if not query.strip() and not (isinstance(tag, str) and tag.strip()):
         raise RpcFault(-32602, "Search requires a query or tag")
-    _, vault = _session_and_vault(host_rpc, session_id)
+    session, vault = _session_and_vault(host_rpc, session_id)
     try:
         index = NoteIndex.build(vault)
         matches = index.search(query, tag=tag)
@@ -889,6 +916,7 @@ def _sync_now(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
                 [{"conflict_id": result["conflict_id"], "paths": result.get("paths", [])}]
                 if result.get("conflict_id") else []
             ),
+            project_root=project_root,
         )
     _push_composer_capture(host_rpc, session_id)
     return {"ok": status not in {"error"}, "action": "sync_now", **result}
@@ -928,6 +956,7 @@ def _resolve_note_conflict(host_rpc: Any, params: dict[str, Any]) -> dict[str, A
                 [{"conflict_id": result["conflict_id"], "paths": result.get("remaining", [])}]
                 if result.get("conflict_id") and result.get("remaining") else []
             ),
+            project_root=project_root,
         )
     return {"ok": True, "action": "resolve_conflict", **result}
 
