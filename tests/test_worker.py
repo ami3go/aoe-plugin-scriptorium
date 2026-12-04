@@ -174,7 +174,7 @@ def test_json_rpc_batch_returns_responses_for_requests_only(
             "params": {"command": f"plugin.{PLUGIN_ID}.ink"},
         },
     ]
-    stdout, _ = _run(monkeypatch, json.dumps(request) + "\\n")
+    stdout, _ = _run(monkeypatch, json.dumps(request) + "\n")
     responses = _decode_lines(stdout)
     assert len(responses) == 1
     assert isinstance(responses[0], list)
@@ -184,7 +184,7 @@ def test_json_rpc_batch_returns_responses_for_requests_only(
 def test_empty_json_rpc_batch_is_invalid_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    stdout, _ = _run(monkeypatch, "[]\\n")
+    stdout, _ = _run(monkeypatch, "[]\n")
     response = _decode_lines(stdout)[0]
     assert response["error"]["code"] == -32600
 
