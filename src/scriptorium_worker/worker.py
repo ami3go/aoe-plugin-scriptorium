@@ -252,7 +252,6 @@ def _push_vault_pane(
                             "icon": "cloud-download",
                             "method": RESOLVE_CONFLICT_ACTION_METHOD,
                             "params": {
-                                "session_id": session_id,
                                 "conflict_id": conflict_id,
                                 "path": path,
                                 "choice": "remote",
@@ -302,7 +301,6 @@ def _push_vault_pane(
                         "label": "Sync Now",
                         "icon": "refresh-cw",
                         "method": SYNC_ACTION_METHOD,
-                        "params": {"session_id": session_id},
                     },
                 ]
             )
