@@ -19,8 +19,8 @@ Status definitions:
 | Tags and wikilink index | Implemented as read-only index helpers | Yes | Pending | Wire index into user-facing search/navigation |
 | Attachment handling | Partially implemented | Path validation only | Pending | Import/copy, asset browser, preview |
 | Right-side pane | Partially implemented | Worker payload tests | Pending | Note browser, search, edit/save UI |
-| Git sync queue | Not implemented | No | N/A | Safe isolated index, remote policy, retry queue |
-| Git conflict recovery | Not implemented | No | N/A | Preserve both versions and explicit resolution |
+| Git sync queue | Implemented for Markdown notes | Yes | Pending | Live AoE install and real remote verification |
+| Git conflict recovery | Implemented with explicit local/remote choice | Yes | Pending | Live AoE UI and interruption smoke tests |
 | Packaging/build | Implemented in manifest and CI | Yes | Pending | Verify actual AoE install lifecycle |
 | Release readiness | Partially implemented | CI evidence | Pending | Complete live host checklist |
 
