@@ -11,10 +11,10 @@ from scriptorium_worker.vault import (
     Note,
     Vault,
     VaultConflict,
+    VaultError,
     VaultFormatError,
     VaultNotFound,
     VaultSecurityError,
-    VaultError,
 )
 
 
