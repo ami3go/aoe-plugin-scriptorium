@@ -316,8 +316,10 @@ def _update_selected_note(
         except VaultError as exc:
             raise RpcFault(-32004, "The selected note is no longer available") from exc
         if append:
-            separator = "" if not note.body else (
-                "" if note.body.endswith("\n\n") else "\n\n"
+            separator = (
+                ""
+                if not note.body or note.body.endswith("\n\n")
+                else "\n" if note.body.endswith("\n") else "\n\n"
             )
             note.body = f"{note.body}{separator}{text.rstrip()}\n"
         else:
