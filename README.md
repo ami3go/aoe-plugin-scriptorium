@@ -10,10 +10,10 @@ The standalone Markdown vault engine and the first durable capture workflows are
 
 ## Implemented workflows
 
-- **Daily Scroll** — creates or opens \`daily/YYYY-MM-DD.md\` in the active session's project vault and pushes its content into the Scriptorium pane.
-- **Ink** — the \`composer-action\` button captures the current ACP composer draft only when clicked and saves it as a new note under \`inbox/\`. A future pane editor can also call the same worker method with explicit \`text\`.
-- **Append to Daily Scroll** — Ink accepts \`target = "daily"\` and appends the captured text under a local-time heading.
-- **Save Agent Reply** — reads the latest cleanly completed structured-agent turn through AoE's \`sessions.last_turn.get\` API and saves it under \`scrolls/\`. Repeated saves of the same turn are idempotent. Terminal sessions do not expose structured turns and are not supported by this command.
+- **Daily Scroll** — creates or opens `daily/YYYY-MM-DD.md` in the active session's project vault and pushes its content into the Scriptorium pane.
+- **Ink** — the `composer-action` button captures the current ACP composer draft only when clicked and saves it as a new note under `inbox/`. A future pane editor can also call the same worker method with explicit `text`.
+- **Append to Daily Scroll** — Ink accepts `target = "daily"` and appends the captured text under a local-time heading.
+- **Save Agent Reply** — reads the latest cleanly completed structured-agent turn through AoE's `sessions.last_turn.get` API and saves it under `scrolls/`. Repeated saves of the same turn are idempotent. Terminal sessions do not expose structured turns and are not supported by this command.
 - **Vault security** — paths are relative to the selected session project/worktree; traversal and symlink escapes are rejected, and file operations are descriptor-anchored and atomic.
 
 ## Remaining MVP work
@@ -28,11 +28,11 @@ The standalone Markdown vault engine and the first durable capture workflows are
 
 | Field | Value |
 |---|---|
-| Repo | \`ami3go/aoe-plugin-scriptorium\` |
-| Plugin id | \`dev.ami3go.scriptorium\` |
+| Repo | `ami3go/aoe-plugin-scriptorium` |
+| Plugin id | `dev.ami3go.scriptorium` |
 | Display name | Scriptorium |
 | Manifest | [aoe-plugin.toml](aoe-plugin.toml) |
-| API version | 33 (\`aoe_version >=1.11.0, <2.0.0\`) |
+| API version | 33 (`aoe_version >=1.11.0, <2.0.0`) |
 
 ## Install (when released)
 
@@ -45,7 +45,7 @@ Local development:
 
 ## Vault layout
 
-The \`vault_path\` setting is per-project and defaults to \`notes\`, relative to the active session's project/worktree root.
+The `vault_path` setting is per-project and defaults to `notes`, relative to the active session's project/worktree root.
 
     notes/
       inbox/
@@ -85,10 +85,10 @@ The \`vault_path\` setting is per-project and defaults to \`notes\`, relative to
 
 The manifest requests:
 
-- \`fs.read\` and \`fs.write\` to access the configured project-local Markdown vault.
-- \`session.read\` to resolve the active session's project/worktree path and to attach the capture action to newly created/restored sessions.
-- \`session.transcript.read\` to read the latest completed structured-agent turn when Save Agent Reply is explicitly invoked.
-- \`composer.read\` to read a click-scoped snapshot of the ACP composer draft only when the user presses the Ink action.
+- `fs.read` and `fs.write` to access the configured project-local Markdown vault.
+- `session.read` to resolve the active session's project/worktree path and to attach the capture action to newly created/restored sessions.
+- `session.transcript.read` to read the latest completed structured-agent turn when Save Agent Reply is explicitly invoked.
+- `composer.read` to read a click-scoped snapshot of the ACP composer draft only when the user presses the Ink action.
 
 The worker does not poll or continuously read composer contents. Transcript access is used only by the Save Agent Reply command. The vault engine itself does not invoke Git or spawn subprocesses.
 
