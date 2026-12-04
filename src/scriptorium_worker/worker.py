@@ -32,6 +32,7 @@ SYNC_ACTION_METHOD = "scriptorium.sync_now"
 RESOLVE_CONFLICT_ACTION_METHOD = "scriptorium.resolve_conflict"
 REPLACE_NOTE_METHOD = "scriptorium.replace_note"
 APPEND_NOTE_METHOD = "scriptorium.append_note"
+SEARCH_COMPOSER_METHOD = "scriptorium.search_from_composer"
 PANE_ID = "scriptorium_pane"
 _SELECTED_NOTE_PATHS: dict[str, str] = {}
 _SELECTED_NOTE_LOCK = threading.Lock()
@@ -245,6 +246,15 @@ def _push_composer_capture(
                 "method": INK_DAILY_ACTION_METHOD,
                 "icon": "calendar-plus",
                 "tooltip": "Append the current composer draft to today's Daily Scroll.",
+            },
+        ),
+        (
+            "scriptorium_search_notes",
+            {
+                "label": "Search notes",
+                "method": SEARCH_COMPOSER_METHOD,
+                "icon": "search",
+                "tooltip": "Search the vault using the current composer text.",
             },
         ),
         (
@@ -1003,6 +1013,18 @@ def _search_notes(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
         vault.close()
 
 
+
+
+def _search_from_composer(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    query = _composer_text(params, allow_empty=False).strip()
+    if not query:
+        raise RpcFault(-32602, "Enter a search term in the composer first")
+    return _search_notes(
+        host_rpc,
+        {"session_id": params.get("session_id"), "query": query},
+    )
+
+
 def _sync_now(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     session_id = params.get("session_id")
     session, vault = _session_and_vault(host_rpc, session_id)
@@ -1161,6 +1183,7 @@ def process_request(
         LIST_NOTES_METHOD,
         REPLACE_NOTE_METHOD,
         APPEND_NOTE_METHOD,
+        SEARCH_COMPOSER_METHOD,
         SYNC_ACTION_METHOD,
         RESOLVE_CONFLICT_ACTION_METHOD,
     }:
@@ -1183,6 +1206,8 @@ def process_request(
                 result = _update_selected_note(
                     _require_host(host_rpc), params, append=True
                 )
+            elif method == SEARCH_COMPOSER_METHOD:
+                result = _search_from_composer(_require_host(host_rpc), params)
             else:
                 result = _resolve_note_conflict(_require_host(host_rpc), params)
         except RpcFault as fault:
