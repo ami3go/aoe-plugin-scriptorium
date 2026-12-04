@@ -295,7 +295,9 @@ def _push_vault_pane(
         try:
             note = vault.read_note(selected_path)
         except VaultError:
-            blocks.append({"kind": "note", "tone": "danger", "text": "The selected note is unavailable."})
+            blocks.append(
+                {"kind": "note", "tone": "danger", "text": "The selected note is unavailable."}
+            )
         else:
             blocks.extend(
                 [
@@ -352,7 +354,9 @@ def _push_vault_pane(
                                         "sublabel": (
                                             "available"
                                             if project_root is not None
-                                            and _context_file_status(project_root, link.get("path")) == "available"
+                                            and _context_file_status(
+                                                project_root, link.get("path")
+                                            ) == "available"
                                             else "stale or unavailable"
                                         ),
                                         "icon": "file",
@@ -416,7 +420,11 @@ def _push_vault_pane(
                         )
                     elif state == "ambiguous":
                         link_children.append(
-                            {"kind": "note", "tone": "warn", "text": f"Ambiguous link: {link.target}"}
+                            {
+                                "kind": "note",
+                                "tone": "warn",
+                                "text": f"Ambiguous link: {link.target}",
+                            }
                         )
                         link_children.extend(
                             {
@@ -430,7 +438,11 @@ def _push_vault_pane(
                         )
                     else:
                         link_children.append(
-                            {"kind": "note", "tone": "warn", "text": f"Unresolved link: [[{link.target}]]"}
+                            {
+                                "kind": "note",
+                                "tone": "warn",
+                                "text": f"Unresolved link: [[{link.target}]]",
+                            }
                         )
                 blocks.append(
                     {
@@ -455,7 +467,10 @@ def _push_vault_pane(
             blocks.append(
                 {
                     "kind": "note",
-                    "text": "No notes yet. Use Ink to Inbox or Append to Daily to create your first note.",
+                    "text": (
+                        "No notes yet. Use Ink to Inbox or Append to Daily "
+                        "to create your first note."
+                    ),
                 }
             )
         else:
@@ -538,7 +553,13 @@ def _open_note(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
             vault.read_note(path)
         except VaultError as exc:
             raise RpcFault(-32004, "The selected note could not be opened") from exc
-        _push_vault_pane(host_rpc, session_id, vault, selected_path=path, project_root=Path(session["project_path"]))
+        _push_vault_pane(
+            host_rpc,
+            session_id,
+            vault,
+            selected_path=path,
+            project_root=Path(session["project_path"]),
+        )
         return {"ok": True, "action": "open_note", "path": path}
     finally:
         vault.close()
@@ -646,7 +667,11 @@ def _sync_now(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
             session_id,
             refreshed_vault,
             notice=details,
-            notice_tone="warn" if status in {"conflict", "pending", "offline", "error"} else "success",
+            notice_tone=(
+                "warn"
+                if status in {"conflict", "pending", "offline", "error"}
+                else "success"
+            ),
             conflicts=result.get("conflicts") or (
                 [{"conflict_id": result["conflict_id"], "paths": result.get("paths", [])}]
                 if result.get("conflict_id") else []
