@@ -127,7 +127,7 @@ def test_unknown_request_method_returns_method_not_found(
     assert response["error"]["code"] == -32601
 
 
-@pytest.mark.parametrize("payload", ["null", "[]", "1", '"text"'])
+@pytest.mark.parametrize("payload", ["null", "1", '"text"'])
 def test_non_object_roots_return_invalid_request(
     monkeypatch: pytest.MonkeyPatch, payload: str
 ) -> None:
@@ -154,6 +154,36 @@ def test_invalid_envelopes_return_invalid_request(
     response = _decode_lines(stdout)[0]
     assert response["error"]["code"] == -32600
 
+
+
+def test_json_rpc_batch_returns_responses_for_requests_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = [
+        _request(
+            worker.JSONRPC_METHOD,
+            {"command": f"plugin.{PLUGIN_ID}.open"},
+            req_id=7,
+        ),
+        {
+            "jsonrpc": "2.0",
+            "method": worker.JSONRPC_METHOD,
+            "params": {"command": f"plugin.{PLUGIN_ID}.ink"},
+        },
+    ]
+    stdout, _ = _run(monkeypatch, json.dumps(request) + "\\n")
+    responses = _decode_lines(stdout)
+    assert len(responses) == 1
+    assert isinstance(responses[0], list)
+    assert responses[0][0]["id"] == 7
+
+
+def test_empty_json_rpc_batch_is_invalid_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stdout, _ = _run(monkeypatch, "[]\\n")
+    response = _decode_lines(stdout)[0]
+    assert response["error"]["code"] == -32600
 
 def test_invalid_params_return_invalid_params(
     monkeypatch: pytest.MonkeyPatch,
