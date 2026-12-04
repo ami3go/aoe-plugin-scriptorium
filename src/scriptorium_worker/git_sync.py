@@ -290,25 +290,41 @@ def _conflict_dir(sync_dir: Path) -> Path:
     return path
 
 
+
+def _read_conflict_record(path: Path) -> dict[str, Any]:
+    fd = -1
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        info = os.fstat(fd)
+        if not os.path.isfile(path) or info.st_nlink != 1:
+            raise GitSyncError("Conflict record is not a regular, unlinked file")
+        with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as handle:
+            value = json.load(handle)
+        if not isinstance(value, dict):
+            raise GitSyncError("Conflict record has an invalid structure")
+        return value
+    except (OSError, json.JSONDecodeError) as exc:
+        raise GitSyncError("Conflict record is unreadable") from exc
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def _existing_conflicts(sync_dir: Path) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     directory = _conflict_dir(sync_dir)
     for path in sorted(directory.glob("*.json")):
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            raise GitSyncError("A conflict record is unreadable; refusing to sync")
-        if isinstance(record, dict):
-            result.append(
-                {
-                    "conflict_id": record.get("conflict_id"),
-                    "paths": [
-                        item.get("path")
-                        for item in record.get("entries", [])
-                        if isinstance(item, dict)
-                    ],
-                }
-            )
+        record = _read_conflict_record(path)
+        result.append(
+            {
+                "conflict_id": record.get("conflict_id"),
+                "paths": [
+                    item.get("path")
+                    for item in record.get("entries", [])
+                    if isinstance(item, dict)
+                ],
+            }
+        )
     return result
 
 
@@ -470,6 +486,7 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
                     }
                 return {"status": "up_to_date", "pending": False}
 
+        _update_pending(repo, pending_ref, pending)
         for attempt in range(2):
             merged, conflict = _merge_pending(
                 repo, sync_dir, vault_rel, pending, remote_commit
@@ -541,10 +558,7 @@ def resolve_conflict(
     sync_dir = common / "scriptorium-sync"
     with _repo_lock(sync_dir):
         record_path = _conflict_dir(sync_dir) / f"{conflict_id}.json"
-        try:
-            record = json.loads(record_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise GitSyncError("Conflict record was not found or is unreadable") from exc
+        record = _read_conflict_record(record_path)
         if record.get("vault_rel") != vault_rel:
             raise GitSyncError("Conflict record belongs to a different vault")
         entry = next(
