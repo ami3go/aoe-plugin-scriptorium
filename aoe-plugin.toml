@@ -4,7 +4,10 @@ version = "0.1.0"
 api_version = 33
 aoe_version = ">=1.11.0, <2.0.0"
 description = "Right-side note scriptorium for Agent of Empires: Obsidian-compatible, git-synced Markdown notes per session/project."
-capabilities = ["runtime.worker", "session.read", "filesystem", "notifications"]
+
+# Keep grants minimal. Add filesystem, session, and process grants only when
+# the corresponding vault/session/Git features are implemented.
+capabilities = ["runtime.worker"]
 
 [[commands]]
 id = "open"
@@ -34,20 +37,49 @@ description = "Create/link a note to the current session, worktree, or file."
 [[commands]]
 id = "sync_now"
 title = "Scriptorium: Sync Now"
-description = "Run the git sync queue (add/commit/pull --rebase/push)."
+description = "Run the Git sync queue."
 
-[settings]
-vault_path = { type = "string", default = "notes", description = "Vault directory (relative to repo/worktree root), Obsidian-compatible." }
-auto_commit = { type = "boolean", default = true, description = "Commit and push note changes automatically." }
-pull_interval_seconds = { type = "integer", default = 120, description = "Background git fetch/pull interval." }
-daily_note_format = { type = "string", default = "daily/YYYY-MM-DD.md", description = "Daily scroll path template." }
+[[settings]]
+key = "vault_path"
+label = "Vault directory"
+description = "Vault directory, relative to the selected project/worktree root."
+type = "string"
+default = "notes"
 
-[[ui.panes]]
+[[settings]]
+key = "auto_commit"
+label = "Commit and push note changes automatically"
+type = "bool"
+default = true
+
+[[settings]]
+key = "pull_interval_seconds"
+label = "Git fetch interval (seconds)"
+type = "integer"
+default = 120
+min = 0
+max = 86400
+
+[[settings]]
+key = "daily_note_format"
+label = "Daily note path format"
+type = "string"
+default = "daily/YYYY-MM-DD.md"
+
+[[ui]]
+slot = "pane"
 id = "scriptorium_pane"
 title = "Scriptorium"
-location = "right"
 icon = "scroll"
 
 [runtime]
-command = ".aoe-build/venv/bin/python"
-args = ["-m", "scriptorium_worker"]
+kind = "command"
+command = [".aoe-build/venv/bin/python", "-m", "scriptorium_worker"]
+
+[[runtime.build]]
+command = ["python3", "-m", "venv", ".aoe-build/venv"]
+platforms = ["linux", "macos"]
+
+[[runtime.build]]
+command = [".aoe-build/venv/bin/python", "-m", "pip", "install", "."]
+platforms = ["linux", "macos"]
