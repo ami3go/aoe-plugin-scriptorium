@@ -851,13 +851,13 @@ def process_request(
         except RpcFault as fault:
             if notification:
                 if host_rpc is not None:
-                    host_rpc.stderr.write(f"Scriptorium pane action rejected: {fault.message}\\n")
+                    host_rpc.stderr.write(f"Scriptorium pane action rejected: {fault.message}\n")
                 return None
             return _error(req_id, fault.code, fault.message)
         except Exception as exc:  # noqa: BLE001 - contain pane action failures
             if host_rpc is not None:
                 host_rpc.stderr.write(
-                    f"Unhandled Scriptorium pane action failure ({type(exc).__name__})\\n"
+                    f"Unhandled Scriptorium pane action failure ({type(exc).__name__})\n"
                 )
             return None if notification else _error(req_id, -32603, "Internal error")
         return None if notification else _result(req_id, result)
