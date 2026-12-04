@@ -15,6 +15,7 @@ capabilities = [
   "session.read",
   "session.transcript.read",
   "composer.read",
+  "net",
 ]
 
 [[commands]]
@@ -45,7 +46,12 @@ description = "Create/link a note to the current session, worktree, or file."
 [[commands]]
 id = "sync_now"
 title = "Scriptorium: Sync Now"
-description = "Run the git sync queue."
+description = "Run the Git vault sync queue."
+
+[[commands]]
+id = "resolve_conflict"
+title = "Scriptorium: Resolve Note Conflict"
+description = "Choose the local or remote version of a conflicting note."
 
 [[settings]]
 key = "vault_path"
