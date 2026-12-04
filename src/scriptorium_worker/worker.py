@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, TextIO
 
+from .git_sync import GitSyncError, resolve_conflict, sync_vault
 from .vault import Note, Vault, VaultConflict, VaultError, VaultNotFound
 
 PLUGIN_ID = "dev.ami3go.scriptorium"
@@ -468,6 +469,59 @@ def _link_context(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     finally:
         vault.close()
 
+
+def _sync_now(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    session, vault = _session_and_vault(host_rpc, session_id)
+    vault_root = vault.root
+    project_root = Path(session["project_path"])
+    vault.close()
+    try:
+        result = sync_vault(project_root, vault_root)
+    except GitSyncError as exc:
+        raise RpcFault(-32020, str(exc)) from exc
+    status = result.get("status", "unknown")
+    details = result.get("message", status.replace("_", " ").capitalize())
+    if result.get("paths"):
+        details += "\n\nConflicting notes:\n" + "\n".join(
+            f"- {path}" for path in result["paths"]
+        )
+    if result.get("conflicts"):
+        details += "\n\nUnresolved conflicts:\n" + "\n".join(
+            f"- {item.get('conflict_id')}: {', '.join(item.get('paths', []))}"
+            for item in result["conflicts"]
+        )
+    _push_pane(host_rpc, session_id, f"Git sync — {status}", details)
+    return {"ok": status not in {"error"}, "action": "sync_now", **result}
+
+
+def _resolve_note_conflict(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    conflict_id = params.get("conflict_id")
+    note_path = params.get("path")
+    choice = params.get("choice")
+    if not all(isinstance(value, str) and value for value in (conflict_id, note_path, choice)):
+        raise RpcFault(-32602, "Resolve Conflict requires conflict_id, path, and choice")
+    session, vault = _session_and_vault(host_rpc, session_id)
+    vault_root = vault.root
+    project_root = Path(session["project_path"])
+    vault.close()
+    try:
+        result = resolve_conflict(
+            project_root, vault_root, conflict_id, note_path, choice
+        )
+    except GitSyncError as exc:
+        raise RpcFault(-32020, str(exc)) from exc
+    status = result.get("status", "unknown")
+    details = result.get("message", status.replace("_", " ").capitalize())
+    if result.get("remaining"):
+        details += "\n\nStill unresolved:\n" + "\n".join(
+            f"- {path}" for path in result["remaining"]
+        )
+    _push_pane(host_rpc, session_id, f"Git conflict — {status}", details)
+    return {"ok": True, "action": "resolve_conflict", **result}
+
+
 def dispatch_command(
     command: str,
     params: dict[str, Any],
@@ -492,7 +546,9 @@ def dispatch_command(
     if command_id == "link_context":
         return _link_context(_require_host(host_rpc), params)
     if command_id == "sync_now":
-        return {"ok": True, "action": "sync_now", "mode": "git-queue"}
+        return _sync_now(_require_host(host_rpc), params)
+    if command_id == "resolve_conflict":
+        return _resolve_note_conflict(_require_host(host_rpc), params)
     raise RpcFault(-32601, "Method not found")
 
 
