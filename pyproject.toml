@@ -14,7 +14,7 @@ keywords = ["agent-of-empires", "aoe-plugin", "notes", "obsidian", "git"]
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.6.0", "tomli>=2.0; python_version < '3.11'"]
+dev = ["pytest>=8.0", "ruff>=0.6.0", "tomli>=2.0"]
 
 [tool.setuptools]
 package-dir = {"" = "src"}
