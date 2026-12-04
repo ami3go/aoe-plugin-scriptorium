@@ -115,6 +115,10 @@ def validate_asset_link(value: str) -> str:
         or "\\" in value
         or "\x00" in value
         or "://" in value
+        or "%" in value
+        or "#" in value
+        or "?" in value
+        or any(ord(char) < 32 or ord(char) == 127 for char in value)
         or any(part in {"", ".", ".."} for part in value.split("/"))
     ):
         raise ValueError("Attachment links must be relative paths below assets/")
