@@ -322,6 +322,22 @@ def _is_ancestor(repo: Path, older: str, newer: str) -> bool:
     return _git(repo, ["merge-base", "--is-ancestor", older, newer], check=False).returncode == 0
 
 
+
+def _snapshot_base(
+    repo: Path,
+    pending: str | None,
+    synced_ref: str,
+    head: str,
+) -> str:
+    if pending:
+        return pending
+    synced = _pending_commit(repo, synced_ref)
+    if synced and not _is_ancestor(repo, synced, head):
+        return synced
+    return head
+
+
+
 def _conflict_dir(sync_dir: Path) -> Path:
     path = sync_dir / "conflicts"
     path.mkdir(mode=0o700, exist_ok=True)
@@ -478,9 +494,10 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
         pending = _pending_commit(repo, pending_ref)
 
         if not remote or not merge_ref:
-            base = pending or _pending_commit(
-                repo, _synced_ref(remote, merge_ref, branch)
-            ) or _out(_git(repo, ["rev-parse", "HEAD"]))
+            head = _out(_git(repo, ["rev-parse", "HEAD"]))
+            base = _snapshot_base(
+                repo, pending, _synced_ref(remote, merge_ref, branch), head
+            )
             commit = _snapshot_commit(repo, vault, vault_rel, base, sync_dir)
             pending = commit or pending
             _update_pending(repo, pending_ref, pending)
@@ -511,9 +528,9 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
 
         if pending is None:
             head = _out(_git(repo, ["rev-parse", "HEAD"]))
-            base = _pending_commit(
-                repo, _synced_ref(remote, merge_ref, branch)
-            ) or head
+            base = _snapshot_base(
+                repo, pending, _synced_ref(remote, merge_ref, branch), head
+            )
             pending = _snapshot_commit(repo, vault, vault_rel, base, sync_dir)
             if pending is None:
                 if base != remote_commit and _is_ancestor(repo, base, remote_commit):
