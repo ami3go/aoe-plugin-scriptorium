@@ -19,7 +19,7 @@ The Markdown vault, durable capture workflows, initial context linking, Git sync
 
 ## Remaining MVP work
 
-- The right-side pane browses Inbox, Daily Scrolls, notes and agent replies; selecting a row opens a preview, with tag filters, wikilink navigation, Sync Now, and conflict actions. Composer actions replace or append to the selected note body. A full inline editor and free-text search field remain planned.
+- The right-side pane browses Inbox, Daily Scrolls, notes and agent replies; selecting a row opens a preview, with tag filters, wikilink navigation, Sync Now, and conflict actions. Composer actions replace or append to the selected note body. A Search notes composer action runs free-text queries against the vault; a full inline editor and in-pane search field remain planned.
 - Note-to-session/worktree/file context linking stores additive frontmatter metadata, displays links in the pane, and marks missing/out-of-root project files as stale. Direct session/file navigation is not exposed by the current AoE plugin host API.
 - Git sync uses a per-repository file lock and isolated index; it commits only vault Markdown, queues offline commits, blocks when unrelated user changes could be overwritten, and refreshes the local branch only after safety checks. Conflicting note versions are preserved and require an explicit local/remote choice.
 - Attachment import and a rich Markdown editor/preview remain planned. The read-only Markdown index supports frontmatter tags, inline tags, wikilink extraction/resolution, and safe relative assets/ link validation.
