@@ -5,7 +5,8 @@ api_version = 33
 aoe_version = ">=1.11.0, <2.0.0"
 description = "Session-linked Markdown notes for Agent of Empires, with an Obsidian-compatible project vault."
 
-# Worker filesystem access is limited to the configured per-project vault.
+# The worker code confines vault operations to the configured project path.
+# AoE's fs grants are process-wide, not path-scoped.
 # Transcript access is explicit because Save Agent Reply reads the last turn.
 capabilities = [
   "runtime.worker",
