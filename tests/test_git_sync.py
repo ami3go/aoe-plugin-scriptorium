@@ -5,6 +5,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from scriptorium_worker.git_sync import resolve_conflict, sync_vault
 
 
@@ -219,3 +221,54 @@ def test_concurrent_sync_requests_are_serialized(tmp_path: Path) -> None:
         )
 
     assert sorted(result["status"] for result in results) == ["synced", "up_to_date"]
+
+
+
+def test_git_sync_rejects_vault_inside_git_metadata(tmp_path: Path) -> None:
+    project, _ = make_remote(tmp_path)
+    forbidden = project / ".git" / "scriptorium-vault"
+    forbidden.mkdir()
+
+    from scriptorium_worker.git_sync import GitSyncError
+
+    try:
+        sync_vault(project, forbidden)
+    except GitSyncError as exc:
+        assert "Git metadata" in str(exc)
+    else:
+        raise AssertionError("vault inside .git must be rejected")
+
+
+def test_git_sync_rejects_nested_repository_as_vault(tmp_path: Path) -> None:
+    project, _ = make_remote(tmp_path)
+    nested = project / "notes"
+    git(nested, "init")
+
+    from scriptorium_worker.git_sync import GitSyncError
+
+    try:
+        sync_vault(project, nested)
+    except GitSyncError as exc:
+        assert "nested Git repository" in str(exc)
+    else:
+        raise AssertionError("nested repository vault must be rejected")
+
+
+def test_git_sync_ignores_inherited_git_dir_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, remote = make_remote(tmp_path)
+    (project / "notes" / "env-safe.md").write_text("correct repository\n", encoding="utf-8")
+    unrelated = tmp_path / "unrelated.git"
+    subprocess.run(
+        ["git", "init", "--bare", str(unrelated)],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.setenv("GIT_DIR", str(unrelated))
+
+    result = sync_vault(project, project / "notes")
+
+    assert result["status"] == "synced"
+    assert remote_file(remote, "notes/env-safe.md") == "correct repository\n"
+    assert git(unrelated, "rev-parse", "--verify", "HEAD") == ""
