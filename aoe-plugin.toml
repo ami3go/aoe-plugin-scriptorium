@@ -65,6 +65,10 @@ icon = "notebook-pen"
 slot = "composer-action"
 id = "scriptorium_capture"
 
+[[ui]]
+slot = "composer-action"
+id = "scriptorium_daily_capture"
+
 [runtime]
 kind = "command"
 command = [".aoe-build/venv/bin/python", "-m", "scriptorium_worker"]
