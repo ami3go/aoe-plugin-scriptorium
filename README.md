@@ -2,82 +2,95 @@
 
 > The monastery room where knowledge is inked for the empire.
 
-**Scriptorium** is an [Agent of Empires](https://github.com/agent-of-empires/agent-of-empires) plugin that adds a right-side note-taking panel. Notes are plain Markdown stored in your repo, compatible with [Obsidian](https://obsidian.md/), and synced across PCs with Git.
+**Scriptorium** is an [Agent of Empires](https://github.com/agent-of-empires/agent-of-empires) plugin for session-linked Markdown notes. Notes are plain Markdown with YAML frontmatter and can be opened in [Obsidian](https://obsidian.md/).
 
 ## Status
 
-The repository is an implementation scaffold. The standalone Markdown vault engine is implemented and tested; AoE command, UI, agent-context, and Git synchronization wiring remain in progress.
+The standalone Markdown vault engine and the first durable capture workflows are implemented. The AoE worker can create Inbox notes, maintain Daily Scrolls, save completed structured-agent replies, and publish a pane/composer action. Git synchronization, a full note browser/editor, search, and note-context linking remain in progress.
 
-## Features (planned MVP)
+## Implemented workflows
 
-- **Right dock panel** (Ctrl+.) — Scrolls / Search / Today tabs, Markdown editor + preview.
-- **Quick capture ("Ink")** — one input; Enter creates a scroll or appends to the Daily Scroll.
-- **Obsidian-compatible vault** — plain .md + YAML frontmatter, [[wikilinks]], #tags, checkboxes, assets.
-- **Git sync across PCs** — local write first; serialized queue add -> commit -> pull --rebase -> push; conflict-safe (never auto-merge bodies).
-- **Agent context hooks** — save agent replies, link notes to the current AoE session/worktree/file.
+- **Daily Scroll** — creates or opens \`daily/YYYY-MM-DD.md\` in the active session's project vault and pushes its content into the Scriptorium pane.
+- **Ink** — the \`composer-action\` button captures the current ACP composer draft only when clicked and saves it as a new note under \`inbox/\`. A future pane editor can also call the same worker method with explicit \`text\`.
+- **Append to Daily Scroll** — Ink accepts \`target = "daily"\` and appends the captured text under a local-time heading.
+- **Save Agent Reply** — reads the latest cleanly completed structured-agent turn through AoE's \`sessions.last_turn.get\` API and saves it under \`scrolls/\`. Repeated saves of the same turn are idempotent. Terminal sessions do not expose structured turns and are not supported by this command.
+- **Vault security** — paths are relative to the selected session project/worktree; traversal and symlink escapes are rejected, and file operations are descriptor-anchored and atomic.
+
+## Remaining MVP work
+
+- Full right-side note browser/editor with search, preview, and note selection.
+- Note-to-session/worktree/file context linking.
+- Serialized Git synchronization, conflict detection, and recovery.
+- Rich Obsidian asset handling and broader Markdown interoperability.
+- End-to-end testing against a live AoE daemon and release packaging.
 
 ## Plugin identity
 
 | Field | Value |
 |---|---|
-| Repo | ami3go/aoe-plugin-scriptorium |
-| Plugin id | dev.ami3go.scriptorium (community). Reserved agent-of-empires.scriptorium requires featured/pinned status. |
+| Repo | \`ami3go/aoe-plugin-scriptorium\` |
+| Plugin id | \`dev.ami3go.scriptorium\` |
 | Display name | Scriptorium |
 | Manifest | [aoe-plugin.toml](aoe-plugin.toml) |
-| API version | 33 (aoe_version >=1.11.0, <2.0.0) |
+| API version | 33 (\`aoe_version >=1.11.0, <2.0.0\`) |
 
 ## Install (when released)
 
     aoe plugin install gh:ami3go/aoe-plugin-scriptorium
     aoe plugin enable dev.ami3go.scriptorium
 
-Local dev install:
+Local development:
 
     aoe plugin install --dev /path/to/aoe-plugin-scriptorium
 
-## Vault layout (Obsidian-compatible)
+## Vault layout
 
-    notes/                       # vault root (config: vault_path), git-tracked
+The \`vault_path\` setting is per-project and defaults to \`notes\`, relative to the active session's project/worktree root.
+
+    notes/
       inbox/
       daily/
         YYYY-MM-DD.md
       scrolls/
         <slug>-<id>.md
       assets/
-      .obsidian/                 # optional; gitignore unless sharing settings
 
-### Scroll format
+## Note format
 
     ---
-    id: 018f3a2b-0000-7000-8000-000000000000
+    id: <uuid>
     title: Example scroll
     tags: [agent, empire]
-    created: 2026-12-04T17:30:00Z
-    updated: 2026-12-04T17:30:00Z
-    source: agent            # agent | user
+    created: <RFC3339 timestamp>
+    updated: <RFC3339 timestamp>
+    source: agent
     session: <aoe-session-id>
-    link: <file/url>
+    turn_id: <aoe-completed-turn-id>
     ---
 
-    Note body. Supports [[wikilinks]], #tags, and - [ ] checkboxes.
+    Markdown body with [[wikilinks]], #tags, and task lists.
 
 ## Commands
 
-| Command | ID | Description |
-|---|---|---|
-| Open | open | Open the Scriptorium side panel |
-| Ink | ink | Quick-capture a note / append to daily scroll |
-| Daily Scroll | daily_scroll | Open or create today's daily scroll |
-| Save Agent Reply | save_reply | Save the latest agent reply as a scroll |
-| Link Context | link_context | Link a note to the current session/worktree/file |
-| Sync Now | sync_now | Run the git sync queue |
+| Command | Behavior |
+|---|---|
+| Open | Opens today's Daily Scroll in the Scriptorium pane. |
+| Ink | Saves the current composer draft when the user clicks the Scriptorium composer action. |
+| Daily Scroll | Creates or opens today's daily note. |
+| Save Agent Reply | Saves the latest completed structured-agent reply. |
+| Link Context | Planned; currently an acknowledgement only. |
+| Sync Now | Planned; Git synchronization is not implemented yet. |
 
-## Sync model
+## Permissions and privacy
 
-- **Offline-first:** local write always succeeds.
-- **Serialized queue:** git add notes, commit, pull --rebase, and push on save + periodic fetch.
-- **Conflicts:** never auto-merge note bodies; mark note conflicted, keep both copies, surface inline resolve; push resumes after resolve.
-- **Auth:** uses existing repo Git credentials/SSH.
+The manifest requests:
+
+- \`fs.read\` and \`fs.write\` to access the configured project-local Markdown vault.
+- \`session.read\` to resolve the active session's project/worktree path and to attach the capture action to newly created/restored sessions.
+- \`session.transcript.read\` to read the latest completed structured-agent turn when Save Agent Reply is explicitly invoked.
+- \`composer.read\` to read a click-scoped snapshot of the ACP composer draft only when the user presses the Ink action.
+
+The worker does not poll or continuously read composer contents. Transcript access is used only by the Save Agent Reply command. The vault engine itself does not invoke Git or spawn subprocesses.
 
 ## Development
 
@@ -87,26 +100,6 @@ Local dev install:
     python -m pip install -e ".[dev]"
     pytest
     ruff check .
-
-Build the worker runtime (what aoe launches):
-
-    python -m venv .aoe-build/venv
-    .aoe-build/venv/bin/python -m pip install -e .
-
-## Repo structure
-
-    aoe-plugin.toml              # AoE plugin manifest (source of truth)
-    pyproject.toml               # worker package/build config
-    src/scriptorium_worker/      # JSON-RPC worker (stdio, ndjson)
-      vault.py                   # local Markdown storage and path boundary
-    tests/                       # worker/vault tests
-    docs/                        # design & architecture notes
-    assets/screenshots/          # marketplace/screenshots
-    .github/workflows/           # CI
-
-## Security / trust
-
-This is a community plugin (not featured/pinned). The standalone vault engine canonicalizes its configured root, rejects traversal and symlink escapes, and uses atomic writes. See [vault filesystem security](docs/vault-security.md). The AoE worker capability grants are added only when the corresponding host-facing filesystem features are wired; review the manifest and source before granting capabilities. See [AoE plugin trust model](https://github.com/agent-of-empires/agent-of-empires/blob/main/docs/plugins.md).
 
 ## License
 
