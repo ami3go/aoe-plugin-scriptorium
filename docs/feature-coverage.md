@@ -16,12 +16,12 @@ Status definitions:
 | Save Agent Reply | Implemented for structured-agent last-turn API | Yes | Pending | Verify on live structured sessions |
 | Session/worktree/file context links | Partially implemented | Yes | Pending | Add UI navigation, lookup, and stale-link UX |
 | Markdown frontmatter preservation | Implemented | Yes | Pending | Broader fixture coverage |
-| Tags and wikilink index | Implemented as read-only index helpers | Yes | Pending | Wire index into user-facing search/navigation |
+| Tags and wikilink index | Implemented: tag-filter rows and resolved wikilink navigation in note pane | Yes | Pending | Free-text search UI and live host verification |
 | Attachment handling | Partially implemented | Path validation only | Pending | Import/copy, asset browser, preview |
-| Right-side pane | Partially implemented: vault browser, note preview, pane navigation and sync/conflict actions | Yes | Pending | Search, edit/save UI, live host verification |
+| Right-side pane | Partially implemented: browser, preview, tag search, wikilink navigation, sync/conflict actions | Yes | Pending | Free-text search UI, editor/save UI, live host verification |
 | Git sync queue | Implemented for Markdown notes | Yes | Pending | Live AoE install and real remote verification |
 | Git conflict recovery | Implemented with explicit local/remote choice | Yes | Pending | Live AoE UI and interruption smoke tests |
-| Packaging/build | Implemented in manifest and CI | Yes | Pending | Verify actual AoE install lifecycle |
+| Packaging/build | Implemented and CI executes exact manifest build steps in a clean venv | Yes | Pending | Verify actual AoE install/update lifecycle on AoE host |
 | Release readiness | Partially implemented | CI evidence | Pending | Complete live host checklist |
 
 
