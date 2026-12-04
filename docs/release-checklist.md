@@ -37,7 +37,9 @@ capabilities before testing.
 - [ ] Verify offline sync queues locally and retries after connectivity returns.
 - [ ] Verify conflicting local/remote note versions are both preserved and a user choice unblocks sync.
 - [ ] Verify Git authentication failure leaves a retryable pending commit.
-- [ ] Verify a remote-ahead branch is reported without changing the worktree or index.
+- [ ] Verify a clean remote-ahead branch fast-forwards the local branch and worktree.
+- [ ] Verify staged changes and non-vault dirty changes block sync without changing the real index or worktree.
+- [ ] Verify ignored, unsupported, symlinked, and hard-linked files inside the vault block sync.
 
 ## Not release-ready until separately implemented
 
