@@ -145,3 +145,77 @@ def test_non_conflicting_remote_and_local_notes_are_combined(tmp_path: Path) -> 
     assert result["status"] == "synced"
     assert remote_file(remote, "notes/local.md") == "local note\n"
     assert remote_file(remote, "notes/remote.md") == "remote note\n"
+
+
+
+def test_local_queue_survives_later_upstream_configuration(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    subprocess.run(
+        ["git", "init", "--initial-branch=main", str(project)],
+        check=True,
+        capture_output=True,
+    )
+    git(project, "config", "user.name", "Test User")
+    git(project, "config", "user.email", "test@example.invalid")
+    (project / "notes").mkdir()
+    (project / "notes" / "base.md").write_text("base\n", encoding="utf-8")
+    git(project, "add", "notes/base.md")
+    git(project, "commit", "-m", "initial")
+    (project / "notes" / "queued.md").write_text("queued\n", encoding="utf-8")
+
+    queued = sync_vault(project, project / "notes")
+    assert queued["status"] == "local_only"
+
+    remote = tmp_path / "remote.git"
+    subprocess.run(
+        ["git", "init", "--bare", "--initial-branch=main", str(remote)],
+        check=True,
+        capture_output=True,
+    )
+    git(project, "remote", "add", "origin", str(remote))
+    git(project, "push", "-u", "origin", "main")
+
+    retried = sync_vault(project, project / "notes")
+    assert retried["status"] == "synced"
+    assert remote_file(remote, "notes/queued.md") == "queued\n"
+
+
+def test_remote_ahead_does_not_modify_worktree_or_index(tmp_path: Path) -> None:
+    project, remote = make_remote(tmp_path)
+    other = tmp_path / "other"
+    subprocess.run(
+        ["git", "clone", str(remote), str(other)],
+        check=True,
+        capture_output=True,
+    )
+    git(other, "config", "user.name", "Remote User")
+    git(other, "config", "user.email", "remote@example.invalid")
+    (other / "notes" / "remote.md").write_text("remote only\n", encoding="utf-8")
+    git(other, "add", "notes/remote.md")
+    git(other, "commit", "-m", "remote update")
+    git(other, "push", "origin", "main")
+
+    before_head = git(project, "rev-parse", "HEAD")
+    before_status = git(project, "status", "--porcelain")
+    result = sync_vault(project, project / "notes")
+
+    assert result["status"] == "remote_ahead"
+    assert git(project, "rev-parse", "HEAD") == before_head
+    assert git(project, "status", "--porcelain") == before_status
+
+
+def test_concurrent_sync_requests_are_serialized(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    project, _ = make_remote(tmp_path)
+    (project / "notes" / "parallel.md").write_text("one note\n", encoding="utf-8")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(
+            pool.map(
+                lambda _: sync_vault(project, project / "notes"),
+                range(2),
+            )
+        )
+
+    assert sorted(result["status"] for result in results) == ["synced", "up_to_date"]
