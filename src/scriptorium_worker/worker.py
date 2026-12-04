@@ -23,6 +23,10 @@ COMMAND_PREFIX = f"plugin.{PLUGIN_ID}."
 JSONRPC_METHOD = "plugin.command.invoke"
 INK_ACTION_METHOD = "scriptorium.ink"
 INK_DAILY_ACTION_METHOD = "scriptorium.ink_daily"
+OPEN_NOTE_METHOD = "scriptorium.open_note"
+LIST_NOTES_METHOD = "scriptorium.list_notes"
+SYNC_ACTION_METHOD = "scriptorium.sync_now"
+RESOLVE_CONFLICT_ACTION_METHOD = "scriptorium.resolve_conflict"
 PANE_ID = "scriptorium_pane"
 MAX_CAPTURE_CHARS = 16_000
 _MISSING = object()
@@ -206,6 +210,219 @@ def _daily_note(vault: Vault, day: str) -> tuple[str, Note]:
             return path, vault.read_note(path)
 
 
+
+def _push_vault_pane(
+    host_rpc: Any,
+    session_id: str,
+    vault: Vault,
+    *,
+    selected_path: str | None = None,
+    notice: str | None = None,
+    notice_tone: str = "neutral",
+    conflicts: list[dict[str, Any]] | None = None,
+) -> None:
+    """Render a navigable note browser or selected-note preview using AoE pane blocks."""
+    blocks: list[dict[str, Any]] = [{"kind": "heading", "text": "Scriptorium vault"}]
+    if notice:
+        blocks.append({"kind": "callout", "tone": notice_tone, "text": notice})
+    if conflicts:
+        conflict_children: list[dict[str, Any]] = []
+        for conflict in conflicts:
+            conflict_id = conflict.get("conflict_id")
+            for path in conflict.get("paths", []):
+                if not isinstance(conflict_id, str) or not isinstance(path, str):
+                    continue
+                conflict_children.extend(
+                    [
+                        {"kind": "row", "label": path, "icon": "file-warning", "tone": "warn"},
+                        {
+                            "kind": "action",
+                            "label": "Keep local",
+                            "icon": "laptop",
+                            "method": RESOLVE_CONFLICT_ACTION_METHOD,
+                            "params": {
+                                "session_id": session_id,
+                                "conflict_id": conflict_id,
+                                "path": path,
+                                "choice": "local",
+                            },
+                        },
+                        {
+                            "kind": "action",
+                            "label": "Keep remote",
+                            "icon": "cloud-download",
+                            "method": RESOLVE_CONFLICT_ACTION_METHOD,
+                            "params": {
+                                "session_id": session_id,
+                                "conflict_id": conflict_id,
+                                "path": path,
+                                "choice": "remote",
+                            },
+                        },
+                    ]
+                )
+        blocks.append(
+            {
+                "kind": "section",
+                "title": "Unresolved note conflicts",
+                "tone": "warn",
+                "children": conflict_children,
+            }
+        )
+
+    if selected_path is not None:
+        try:
+            note = vault.read_note(selected_path)
+        except VaultError:
+            blocks.append({"kind": "note", "tone": "danger", "text": "The selected note is unavailable."})
+        else:
+            blocks.extend(
+                [
+                    {
+                        "kind": "action",
+                        "label": "All notes",
+                        "icon": "arrow-left",
+                        "method": LIST_NOTES_METHOD,
+                        "params": {"session_id": session_id},
+                    },
+                    {"kind": "heading", "text": note.title},
+                    {
+                        "kind": "row",
+                        "label": "Vault path",
+                        "value": selected_path,
+                        "icon": "file-text",
+                    },
+                    {
+                        "kind": "comment",
+                        "author": "Scriptorium note",
+                        "body": note.body[:40_000] or "_This note is empty._",
+                        "resolved": False,
+                    },
+                    {"kind": "divider"},
+                    {
+                        "kind": "action",
+                        "label": "Sync Now",
+                        "icon": "refresh-cw",
+                        "method": SYNC_ACTION_METHOD,
+                        "params": {"session_id": session_id},
+                    },
+                ]
+            )
+    else:
+        paths = vault.list_markdown()
+        notes: list[tuple[str, Note]] = []
+        for path in paths:
+            try:
+                notes.append((path, vault.read_note(path)))
+            except VaultError:
+                continue
+        notes.sort(
+            key=lambda item: str(item[1].metadata.get("updated", "")),
+            reverse=True,
+        )
+        if not notes:
+            blocks.append(
+                {
+                    "kind": "note",
+                    "text": "No notes yet. Use Ink to Inbox or Append to Daily to create your first note.",
+                }
+            )
+        else:
+            groups = (
+                ("Inbox", [item for item in notes if item[0].startswith("inbox/")]),
+                ("Daily Scrolls", [item for item in notes if item[0].startswith("daily/")]),
+                (
+                    "Notes and Agent Replies",
+                    [
+                        item
+                        for item in notes
+                        if not item[0].startswith(("inbox/", "daily/"))
+                    ],
+                ),
+            )
+            for title, items in groups:
+                if not items:
+                    continue
+                children = [
+                    {
+                        "kind": "row",
+                        "label": note.title,
+                        "sublabel": path,
+                        "icon": "file-text",
+                        "method": OPEN_NOTE_METHOD,
+                        "params": {"session_id": session_id, "path": path},
+                    }
+                    for path, note in items[:50]
+                ]
+                blocks.append(
+                    {
+                        "kind": "section",
+                        "title": f"{title} ({len(items)})",
+                        "children": children,
+                        "collapsible": True,
+                        "collapsed": title != "Inbox",
+                    }
+                )
+        blocks.extend(
+            [
+                {"kind": "divider"},
+                {
+                    "kind": "action",
+                    "label": "Sync Now",
+                    "icon": "refresh-cw",
+                    "method": SYNC_ACTION_METHOD,
+                    "params": {"session_id": session_id},
+                },
+            ]
+        )
+
+    payload = {
+        "title": "Scriptorium",
+        "default_location": "right",
+        "icon": "notebook-pen",
+        "blocks": blocks,
+    }
+    try:
+        host_rpc.call(
+            "ui.state.set",
+            {
+                "slot": "pane",
+                "id": PANE_ID,
+                "session_id": session_id,
+                "payload": payload,
+            },
+        )
+    except RpcFault:
+        host_rpc.stderr.write("Scriptorium saved the note, but the pane could not refresh\n")
+
+
+def _open_note(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    path = params.get("path")
+    if not isinstance(path, str) or not path:
+        raise RpcFault(-32602, "Open Note requires a vault-relative path")
+    _, vault = _session_and_vault(host_rpc, session_id)
+    try:
+        try:
+            vault.read_note(path)
+        except VaultError as exc:
+            raise RpcFault(-32004, "The selected note could not be opened") from exc
+        _push_vault_pane(host_rpc, session_id, vault, selected_path=path)
+        return {"ok": True, "action": "open_note", "path": path}
+    finally:
+        vault.close()
+
+
+def _list_notes(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    _, vault = _session_and_vault(host_rpc, session_id)
+    try:
+        _push_vault_pane(host_rpc, session_id, vault)
+        return {"ok": True, "action": "list_notes", "count": len(vault.list_markdown())}
+    finally:
+        vault.close()
+
+
 def _push_pane(host_rpc: Any, session_id: str, title: str, body: str) -> None:
     # Keep a generous margin under AoE's 64 KiB UI-state payload limit.
     display_body = body if len(body) <= 48_000 else body[-48_000:]
@@ -277,7 +494,7 @@ def _daily_scroll(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     try:
         day = datetime.now().astimezone().date().isoformat()
         path, note = _daily_note(vault, day)
-        _push_pane(host_rpc, session_id, note.title, note.body)
+        _push_vault_pane(host_rpc, session_id, vault, selected_path=path)
         _push_composer_capture(host_rpc, session_id)
         return {"ok": True, "action": "daily_scroll", "path": path, "note_id": note.id}
     finally:
@@ -322,7 +539,7 @@ def _ink(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
             note = Note.create(title, text.rstrip() + "\n", tags=["inbox"])
             path = vault.create_note(note, folder="inbox")
 
-        _push_pane(host_rpc, session_id, note.title, note.body)
+        _push_vault_pane(host_rpc, session_id, vault, selected_path=path)
         _push_composer_capture(host_rpc, session_id)
         return {"ok": True, "action": "ink", "path": path, "note_id": note.id}
     finally:
@@ -361,7 +578,7 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
                 existing.metadata.get("turn_id") == turn_id
                 and existing.metadata.get("session") == session_id
             ):
-                _push_pane(host_rpc, session_id, existing.title, existing.body)
+                _push_vault_pane(host_rpc, session_id, vault, selected_path=path)
                 _push_composer_capture(host_rpc, session_id)
                 return {"ok": True, "action": "save_reply", "path": path, "duplicate": True}
             raise RpcFault(-32009, "An unrelated note already occupies the reply path")
@@ -390,10 +607,10 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
                 or existing.metadata.get("session") != session_id
             ):
                 raise RpcFault(-32009, "An unrelated note already occupies the reply path")
-            _push_pane(host_rpc, session_id, existing.title, existing.body)
+            _push_vault_pane(host_rpc, session_id, vault, selected_path=path)
             _push_composer_capture(host_rpc, session_id)
             return {"ok": True, "action": "save_reply", "path": path, "duplicate": True}
-        _push_pane(host_rpc, session_id, note.title, note.body)
+        _push_vault_pane(host_rpc, session_id, vault, selected_path=path)
         _push_composer_capture(host_rpc, session_id)
         return {"ok": True, "action": "save_reply", "path": path, "duplicate": False}
     finally:
@@ -459,7 +676,7 @@ def _link_context(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
                 normalized.append(dict(item))
         note.metadata["context_links"] = normalized
         vault.update_note(note_path, note)
-        _push_pane(host_rpc, session_id, note.title, note.body)
+        _push_vault_pane(host_rpc, session_id, vault, selected_path=path)
         return {
             "ok": True,
             "action": "link_context",
@@ -491,7 +708,19 @@ def _sync_now(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
             f"- {item.get('conflict_id')}: {', '.join(item.get('paths', []))}"
             for item in result["conflicts"]
         )
-    _push_pane(host_rpc, session_id, f"Git sync — {status}", details)
+    with Vault(vault_root) as refreshed_vault:
+        _push_vault_pane(
+            host_rpc,
+            session_id,
+            refreshed_vault,
+            notice=details,
+            notice_tone="warn" if status in {"conflict", "pending", "offline", "error"} else "success",
+            conflicts=result.get("conflicts") or (
+                [{"conflict_id": result["conflict_id"], "paths": result.get("paths", [])}]
+                if result.get("conflict_id") else []
+            ),
+        )
+    _push_composer_capture(host_rpc, session_id)
     return {"ok": status not in {"error"}, "action": "sync_now", **result}
 
 
@@ -518,7 +747,18 @@ def _resolve_note_conflict(host_rpc: Any, params: dict[str, Any]) -> dict[str, A
         details += "\n\nStill unresolved:\n" + "\n".join(
             f"- {path}" for path in result["remaining"]
         )
-    _push_pane(host_rpc, session_id, f"Git conflict — {status}", details)
+    with Vault(vault_root) as refreshed_vault:
+        _push_vault_pane(
+            host_rpc,
+            session_id,
+            refreshed_vault,
+            notice=details,
+            notice_tone="warn" if status == "conflict" else "success",
+            conflicts=result.get("conflicts") or (
+                [{"conflict_id": result["conflict_id"], "paths": result.get("remaining", [])}]
+                if result.get("conflict_id") and result.get("remaining") else []
+            ),
+        )
     return {"ok": True, "action": "resolve_conflict", **result}
 
 
@@ -534,7 +774,9 @@ def dispatch_command(
     if not command_id or "." in command_id:
         raise RpcFault(-32601, "Method not found")
 
-    if command_id in {"open", "daily_scroll"}:
+    if command_id == "open":
+        return _list_notes(_require_host(host_rpc), params)
+    if command_id == "daily_scroll":
         return _daily_scroll(_require_host(host_rpc), params)
     if command_id == "ink":
         if "text" in params or "composer" in params:
