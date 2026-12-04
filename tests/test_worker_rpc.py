@@ -42,7 +42,8 @@ def test_invalid_json_rpc_envelopes_are_rejected(rpc_envelope: dict[str, Any]) -
     assert response["error"]["code"] == -32600
 
 
-def test_request_with_string_id_preserves_id_and_result() -> None:
+def test_request_with_string_id_preserves_id_and_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(worker, "handle", lambda method, params, host_rpc=None: {"ok": True})
     response = worker.process_request(
         _request(
             worker.JSONRPC_METHOD,
@@ -119,6 +120,7 @@ def test_malformed_json_constant_is_rejected() -> None:
 
 
 def test_worker_main_returns_parse_error_and_continues(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(worker, "handle", lambda method, params, host_rpc=None: {"ok": True})
     stdin = io.StringIO(
         "{broken\n"
         + json.dumps(
