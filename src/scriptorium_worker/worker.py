@@ -110,11 +110,17 @@ def handle(method: str, params: dict[str, Any]) -> dict[str, Any]:
     return dispatch_command(command, params)
 
 
-def process_request(request: Any) -> dict[str, Any] | None:
-    """Validate and process one decoded JSON-RPC value.
+def process_request(request: Any) -> dict[str, Any] | list[dict[str, Any]] | None:
+    """Validate and process one decoded JSON-RPC value or batch.
 
     Returns None for notifications, including unknown host notifications.
     """
+    if isinstance(request, list):
+        if not request:
+            return _error(None, -32600, "Invalid Request")
+        responses = [process_request(item) for item in request]
+        return [item for item in responses if item is not None] or None
+
     if not isinstance(request, dict):
         return _error(None, -32600, "Invalid Request")
 
@@ -122,15 +128,11 @@ def process_request(request: Any) -> dict[str, Any] | None:
     notification = req_id is _MISSING
 
     if request.get("jsonrpc") != "2.0":
-        return None if notification else _error(
-            req_id if _valid_id(req_id) else None, -32600, "Invalid Request"
-        )
+        return _error(req_id if _valid_id(req_id) else None, -32600, "Invalid Request")
 
     method = request.get("method")
     if not isinstance(method, str) or not method:
-        return None if notification else _error(
-            req_id if _valid_id(req_id) else None, -32600, "Invalid Request"
-        )
+        return _error(req_id if _valid_id(req_id) else None, -32600, "Invalid Request")
 
     if not notification and not _valid_id(req_id):
         return _error(None, -32600, "Invalid Request")
