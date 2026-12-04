@@ -151,9 +151,9 @@ def test_non_object_roots_return_invalid_request(
     ],
 )
 def test_invalid_envelopes_return_invalid_request(
-    monkeypatch: pytest.MonkeyPatch, request: dict
+    monkeypatch: pytest.MonkeyPatch, rpc_request: dict
 ) -> None:
-    stdout, _ = _run(monkeypatch, json.dumps(request) + "\n")
+    stdout, _ = _run(monkeypatch, json.dumps(rpc_request) + "\n")
     response = _decode_lines(stdout)[0]
     assert response["error"]["code"] == -32600
 
