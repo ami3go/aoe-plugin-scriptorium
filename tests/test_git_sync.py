@@ -1,0 +1,153 @@
+from __future__ import annotations
+
+import base64
+import json
+import subprocess
+from pathlib import Path
+
+from scriptorium_worker.git_sync import resolve_conflict, sync_vault
+
+
+def git(cwd: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def make_remote(tmp_path: Path) -> tuple[Path, Path]:
+    remote = tmp_path / "remote.git"
+    project = tmp_path / "project"
+    subprocess.run(
+        ["git", "init", "--bare", "--initial-branch=main", str(remote)],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    subprocess.run(
+        ["git", "init", "--initial-branch=main", str(project)],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    git(project, "config", "user.name", "Test User")
+    git(project, "config", "user.email", "test@example.invalid")
+    (project / "notes").mkdir()
+    (project / "notes" / "base.md").write_text("base note\n", encoding="utf-8")
+    git(project, "add", "notes/base.md")
+    git(project, "commit", "-m", "initial")
+    git(project, "remote", "add", "origin", str(remote))
+    git(project, "push", "-u", "origin", "main")
+    return project, remote
+
+
+def remote_file(remote: Path, path: str) -> str:
+    result = subprocess.run(
+        ["git", "--git-dir", str(remote), "show", f"refs/heads/main:{path}"],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    return result.stdout
+
+
+def test_sync_commits_only_vault_notes_and_preserves_user_index(tmp_path: Path) -> None:
+    project, remote = make_remote(tmp_path)
+    (project / "notes" / "new.md").write_text("new note\n", encoding="utf-8")
+    (project / "user-change.txt").write_text("staged by user\n", encoding="utf-8")
+    git(project, "add", "user-change.txt")
+
+    result = sync_vault(project, project / "notes")
+
+    assert result["status"] == "synced"
+    assert remote_file(remote, "notes/new.md") == "new note\n"
+    assert "user-change.txt" not in git(
+        project, "--git-dir", str(remote), "ls-tree", "-r", "--name-only", "refs/heads/main"
+    )
+    assert git(project, "diff", "--cached", "--name-only") == "user-change.txt"
+    assert sync_vault(project, project / "notes")["status"] == "up_to_date"
+
+
+def test_offline_sync_is_queued_and_retried_without_losing_notes(tmp_path: Path) -> None:
+    project, remote = make_remote(tmp_path)
+    unavailable = remote.with_name("remote.offline")
+    remote.rename(unavailable)
+    (project / "notes" / "offline.md").write_text("saved offline\n", encoding="utf-8")
+
+    queued = sync_vault(project, project / "notes")
+    assert queued["status"] == "pending"
+    assert queued["pending"] is True
+
+    unavailable.rename(remote)
+    retried = sync_vault(project, project / "notes")
+
+    assert retried["status"] == "synced"
+    assert remote_file(remote, "notes/offline.md") == "saved offline\n"
+
+
+def test_conflicting_note_versions_are_preserved_and_user_resolved(tmp_path: Path) -> None:
+    project, remote = make_remote(tmp_path)
+    other = tmp_path / "other"
+    subprocess.run(
+        ["git", "clone", str(remote), str(other)],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    git(other, "config", "user.name", "Remote User")
+    git(other, "config", "user.email", "remote@example.invalid")
+
+    (project / "notes" / "base.md").write_text("local version\n", encoding="utf-8")
+    (other / "notes" / "base.md").write_text("remote version\n", encoding="utf-8")
+    git(other, "commit", "-am", "remote edit")
+    git(other, "push", "origin", "main")
+
+    result = sync_vault(project, project / "notes")
+
+    assert result["status"] == "conflict"
+    conflict_file = (
+        project / ".git" / "scriptorium-sync" / "conflicts" /
+        f"{result['conflict_id']}.json"
+    )
+    record = json.loads(conflict_file.read_text(encoding="utf-8"))
+    entry = record["entries"][0]
+    assert base64.b64decode(entry["base"]).decode() == "base note\n"
+    assert base64.b64decode(entry["local"]).decode() == "local version\n"
+    assert base64.b64decode(entry["remote"]).decode() == "remote version\n"
+
+    resolved = resolve_conflict(
+        project, project / "notes", result["conflict_id"], "base.md", "local"
+    )
+
+    assert resolved["status"] == "synced"
+    assert remote_file(remote, "notes/base.md") == "local version\n"
+    assert not conflict_file.exists()
+
+
+def test_non_conflicting_remote_and_local_notes_are_combined(tmp_path: Path) -> None:
+    project, remote = make_remote(tmp_path)
+    other = tmp_path / "other"
+    subprocess.run(
+        ["git", "clone", str(remote), str(other)],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    git(other, "config", "user.name", "Remote User")
+    git(other, "config", "user.email", "remote@example.invalid")
+    (other / "notes" / "remote.md").write_text("remote note\n", encoding="utf-8")
+    git(other, "add", "notes/remote.md")
+    git(other, "commit", "-m", "remote note")
+    git(other, "push", "origin", "main")
+
+    (project / "notes" / "local.md").write_text("local note\n", encoding="utf-8")
+    result = sync_vault(project, project / "notes")
+
+    assert result["status"] == "synced"
+    assert remote_file(remote, "notes/local.md") == "local note\n"
+    assert remote_file(remote, "notes/remote.md") == "remote note\n"
