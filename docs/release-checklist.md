@@ -1,0 +1,55 @@
+# Release checklist
+
+This checklist is intentionally evidence-driven. A green CI run does not substitute for
+a live AoE daemon or interactive UI test.
+
+## Automated checks
+
+- [ ] CI is green on Python 3.10, 3.11, 3.12, and 3.13.
+- [ ] Ruff passes.
+- [ ] Pytest passes, including worker protocol, vault security, capture, context-link, and
+      Markdown-index tests.
+- [ ] Wheel and source distribution build successfully.
+- [ ] The built wheel imports from an isolated target directory.
+- [ ] Manifest parses on the minimum supported AoE version.
+- [ ] Runtime build commands work from a clean checkout and do not depend on the local venv.
+
+## AoE host smoke test
+
+Record the exact AoE version, OS, Python version, plugin commit, install source, and granted
+capabilities before testing.
+
+- [ ] Install the plugin from a local checkout using the documented AoE plugin install flow.
+- [ ] Confirm the manifest validates and the worker starts.
+- [ ] Confirm worker shutdown on daemon stop and plugin disable.
+- [ ] Open today's Daily Scroll and confirm repeated opens preserve content.
+- [ ] Capture multiline Unicode text to Inbox.
+- [ ] Append composer text to Daily Scroll using the explicit composer action.
+- [ ] Save a completed structured-agent reply and confirm repeated saves are idempotent.
+- [ ] Link an existing note to the active session, worktree, and a project-relative file.
+- [ ] Confirm traversal and symlink escape attempts fail without writing outside the vault.
+- [ ] Confirm the pane renders in the web dashboard and TUI; record differences.
+- [ ] Confirm web Markdown sanitization and TUI plain-text fallback.
+- [ ] Confirm plugin disable/re-enable and update behavior.
+
+## Not release-ready until separately implemented
+
+- Full editable note browser and search UI.
+- Attachment import and image rendering.
+- Git synchronization, conflict preservation, and recovery.
+- Live AoE compatibility evidence for the declared host range.
+
+## Evidence record
+
+| Field | Value |
+|---|---|
+| AoE version | |
+| OS / architecture | |
+| Python version | |
+| Plugin commit | |
+| Install source | |
+| Granted capabilities | |
+| Web dashboard result | |
+| TUI result | |
+| Tester / date | |
+| Logs / issue links | |
