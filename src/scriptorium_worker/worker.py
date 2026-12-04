@@ -224,7 +224,7 @@ def _push_vault_pane(
     """Render a navigable note browser or selected-note preview using AoE pane blocks."""
     blocks: list[dict[str, Any]] = [{"kind": "heading", "text": "Scriptorium vault"}]
     if notice:
-        blocks.append({"kind": "callout", "tone": notice_tone, "text": notice})
+        blocks.append({"kind": "note", "tone": notice_tone, "text": notice})
     if conflicts:
         conflict_children: list[dict[str, Any]] = []
         for conflict in conflicts:
@@ -241,7 +241,6 @@ def _push_vault_pane(
                             "icon": "laptop",
                             "method": RESOLVE_CONFLICT_ACTION_METHOD,
                             "params": {
-                                "session_id": session_id,
                                 "conflict_id": conflict_id,
                                 "path": path,
                                 "choice": "local",
@@ -283,7 +282,6 @@ def _push_vault_pane(
                         "label": "All notes",
                         "icon": "arrow-left",
                         "method": LIST_NOTES_METHOD,
-                        "params": {"session_id": session_id},
                     },
                     {"kind": "heading", "text": note.title},
                     {
@@ -350,7 +348,7 @@ def _push_vault_pane(
                         "sublabel": path,
                         "icon": "file-text",
                         "method": OPEN_NOTE_METHOD,
-                        "params": {"session_id": session_id, "path": path},
+                        "params": {"path": path},
                     }
                     for path, note in items[:50]
                 ]
