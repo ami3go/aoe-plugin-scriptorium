@@ -139,11 +139,19 @@ def _branch_info(repo: Path) -> tuple[str, str | None, str | None]:
     return branch, remote, merge_ref
 
 
-def _pending_ref(remote: str | None, merge_ref: str | None, branch: str) -> str:
+def _sync_ref(remote: str | None, merge_ref: str | None, branch: str, kind: str) -> str:
     key = hashlib.sha256(
         f"{remote or 'local'}\0{merge_ref or branch}".encode()
     ).hexdigest()[:24]
-    return f"refs/scriptorium/pending/{key}"
+    return f"refs/scriptorium/{kind}/{key}"
+
+
+def _pending_ref(remote: str | None, merge_ref: str | None, branch: str) -> str:
+    return _sync_ref(remote, merge_ref, branch, "pending")
+
+
+def _synced_ref(remote: str | None, merge_ref: str | None, branch: str) -> str:
+    return _sync_ref(remote, merge_ref, branch, "synced")
 
 
 def _pending_commit(repo: Path, ref: str) -> str | None:
@@ -412,7 +420,9 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
         pending = _pending_commit(repo, pending_ref)
 
         if not remote or not merge_ref:
-            base = pending or _out(_git(repo, ["rev-parse", "HEAD"]))
+            base = pending or _pending_commit(
+                repo, _synced_ref(remote, merge_ref, branch)
+            ) or _out(_git(repo, ["rev-parse", "HEAD"]))
             commit = _snapshot_commit(repo, vault, vault_rel, base, sync_dir)
             pending = commit or pending
             _update_pending(repo, pending_ref, pending)
@@ -425,7 +435,9 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
         try:
             remote_commit = _fetch(repo, remote, merge_ref)
         except GitSyncError as exc:
-            base = pending or _out(_git(repo, ["rev-parse", "HEAD"]))
+            base = pending or _pending_commit(
+                repo, _synced_ref(remote, merge_ref, branch)
+            ) or _out(_git(repo, ["rev-parse", "HEAD"]))
             commit = _snapshot_commit(repo, vault, vault_rel, base, sync_dir)
             pending = commit or pending
             _update_pending(repo, pending_ref, pending)
@@ -437,15 +449,18 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
 
         if pending is None:
             head = _out(_git(repo, ["rev-parse", "HEAD"]))
-            pending = _snapshot_commit(repo, vault, vault_rel, head, sync_dir)
+            base = _pending_commit(
+                repo, _synced_ref(remote, merge_ref, branch)
+            ) or head
+            pending = _snapshot_commit(repo, vault, vault_rel, base, sync_dir)
             if pending is None:
-                if head != remote_commit and _is_ancestor(repo, head, remote_commit):
+                if base != remote_commit and _is_ancestor(repo, base, remote_commit):
                     return {
                         "status": "remote_ahead",
                         "pending": False,
                         "message": "The upstream has newer commits. Scriptorium left the worktree and index untouched; update the worktree before syncing again.",
                     }
-                if head != remote_commit:
+                if base != remote_commit:
                     return {
                         "status": "branch_diverged",
                         "pending": False,
@@ -468,6 +483,9 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
                     timeout=60,
                 )
                 _update_pending(repo, pending_ref, None)
+                _update_pending(
+                    repo, _synced_ref(remote, merge_ref, branch), merged
+                )
                 return {
                     "status": "synced",
                     "pending": False,
@@ -563,5 +581,10 @@ def resolve_conflict(
         record_path.unlink()
         branch, remote, merge_ref = _branch_info(repo)
         _update_pending(repo, _pending_ref(remote, merge_ref, branch), None)
+        _update_pending(
+            repo,
+            _synced_ref(remote, merge_ref, branch),
+            record.get("remote_commit"),
+        )
     # Re-snapshot the user's explicit choices against the current remote tip.
     return sync_vault(project_root, vault_root)
