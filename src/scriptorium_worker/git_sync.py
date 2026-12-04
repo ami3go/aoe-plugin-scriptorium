@@ -141,6 +141,83 @@ def _repo_lock(sync_dir: Path) -> Iterator[None]:
         os.close(fd)
 
 
+
+
+def _path_is_in_vault(path: str, vault_rel: str) -> bool:
+    return path == vault_rel or path.startswith(vault_rel + "/")
+
+
+def _nul_paths(result: subprocess.CompletedProcess[bytes]) -> set[str]:
+    return {
+        item.decode("utf-8", "surrogateescape")
+        for item in result.stdout.split(b"\0")
+        if item
+    }
+
+
+def _working_tree_guard(repo: Path, vault: Path, vault_rel: str) -> str | None:
+    """Refuse a hard refresh if any non-vault or staged user work could be lost."""
+    staged = _nul_paths(
+        _git(repo, ["diff", "--cached", "--name-only", "-z"])
+    )
+    if staged:
+        return "Staged changes are present. Commit or unstage them before syncing."
+
+    changed = _nul_paths(_git(repo, ["diff", "--name-only", "-z"]))
+    outside_changes = sorted(path for path in changed if not _path_is_in_vault(path, vault_rel))
+    if outside_changes:
+        return "Unstaged changes outside the vault are present. Commit or stash them before syncing."
+
+    safe_notes = {f"{vault_rel}/{path}" for path in _note_files(vault)}
+    untracked = _nul_paths(
+        _git(repo, ["ls-files", "--others", "--exclude-standard", "-z"])
+    )
+    unsafe_untracked = sorted(path for path in untracked if path not in safe_notes)
+    if unsafe_untracked:
+        return "Untracked or unsupported files are present. Only regular single-link Markdown files inside the vault can be synchronized."
+
+    ignored = _nul_paths(
+        _git(
+            repo,
+            [
+                "ls-files",
+                "--others",
+                "--ignored",
+                "--exclude-standard",
+                "-z",
+                "--",
+                f":(literal){vault_rel}",
+            ],
+        )
+    )
+    if ignored:
+        return "Ignored files exist inside the vault. Move or remove them before syncing."
+
+    tracked = _git(
+        repo,
+        ["ls-files", "-s", "-z", "--", f":(literal){vault_rel}"],
+    )
+    for record in tracked.stdout.split(b"\0"):
+        if not record:
+            continue
+        try:
+            mode, path_bytes = record.split(b"\t", 1)
+            path = path_bytes.decode("utf-8", "surrogateescape")
+            file_mode = mode.split(b" ", 1)[0]
+        except ValueError:
+            return "Git returned an invalid vault index entry."
+        if file_mode == b"120000":
+            return "Tracked symlinks inside the vault must be removed before syncing."
+        target = repo / path
+        try:
+            info = target.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(info.st_mode) or info.st_nlink != 1:
+            return "Symlinked or hard-linked files inside the vault must be removed before syncing."
+    return None
+
+
 def _branch_info(repo: Path) -> tuple[str, str | None, str | None]:
     branch_result = _git(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"], check=False)
     if branch_result.returncode:
