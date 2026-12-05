@@ -836,3 +836,38 @@ def test_import_asset_rejects_traversal_and_symlink_sources(project: Path) -> No
         assert not any(item.startswith("assets/") for item in vault.list_markdown())
 
 
+
+
+
+def test_import_asset_rejects_unsupported_hardlink_and_oversize(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = FakeHost(project)
+    (project / "unsupported.exe").write_bytes(b"not allowed")
+    (project / "source.txt").write_bytes(b"shared")
+    (project / "hardlink.txt").hardlink_to(project / "source.txt")
+    (project / "large.txt").write_bytes(b"12345")
+    with Vault(project / "notes") as vault:
+        path = vault.create_note(Note.create("Asset note", "Body"))
+    open_request = {
+        "jsonrpc": "2.0",
+        "method": worker.OPEN_NOTE_METHOD,
+        "params": {"session_id": "session-1", "path": path},
+    }
+    assert worker.process_request(open_request, host) is None
+
+    monkeypatch.setattr(worker, "MAX_ASSET_BYTES", 4)
+    for source in ("unsupported.exe", "hardlink.txt", "large.txt"):
+        request = {
+            "jsonrpc": "2.0",
+            "id": 43,
+            "method": worker.IMPORT_ASSET_METHOD,
+            "params": {
+                "session_id": "session-1",
+                "composer": {"text": source},
+            },
+        }
+        assert "error" in worker.process_request(request, host)
+    with Vault(project / "notes") as vault:
+        assert vault.read_note(path).body == "Body"
+        assert vault.list_markdown() == [path]
