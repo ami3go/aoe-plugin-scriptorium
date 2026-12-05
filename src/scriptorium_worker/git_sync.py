@@ -285,7 +285,7 @@ def _validate_sync_tree(repo: Path, vault_rel: str, commit: str) -> str | None:
             mode, object_type, _oid, size_text = metadata.split()
             path = path_bytes.decode("utf-8", "surrogateescape")
             size = int(size_text)
-        except (ValueError, UnicodeDecodeError) as exc:
+        except (ValueError, UnicodeDecodeError):
             return "The upstream vault tree contains an unsupported Git entry."
         if not path.startswith(prefix):
             return "The upstream vault tree contains a path outside the configured vault."
@@ -407,9 +407,7 @@ def _note_files(vault: Path) -> list[str]:
                 raise GitSyncError("Vault file changed during enumeration") from exc
             if info.st_nlink != 1:
                 continue
-            if entry.name.casefold().endswith(".md"):
-                found.append(relative)
-            elif (
+            if entry.name.casefold().endswith(".md") or (
                 relative.startswith("assets/")
                 and _is_syncable_relative(relative)
                 and info.st_size <= _SYNC_ASSET_MAX_BYTES
