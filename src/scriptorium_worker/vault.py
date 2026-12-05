@@ -491,27 +491,15 @@ class Vault:
 
     @contextmanager
     def _mutation_lock(self):
-        """Serialize note-level mutations across worker and MCP processes."""
+        """Serialize note-level mutations by locking the already-open vault directory."""
         self._ensure_open()
-        name = ".scriptorium-mutation.lock"
-        flags = os.O_CREAT | os.O_RDWR | self._NOFOLLOW | self._CLOEXEC
+        # flock works on the directory descriptor on supported Linux filesystems.
+        # This avoids adding a lock artifact that Git sync would see as an unsafe file.
+        fcntl.flock(self._root_fd, fcntl.LOCK_EX)
         try:
-            fd = os.open(name, flags, 0o600, dir_fd=self._root_fd)
-        except OSError as exc:
-            raise VaultSecurityError("Vault mutation lock could not be opened safely") from exc
-        try:
-            info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                raise VaultSecurityError(
-                    "Vault mutation lock must be a regular single-link file"
-                )
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(fd, fcntl.LOCK_UN)
+            yield
         finally:
-            os.close(fd)
+            fcntl.flock(self._root_fd, fcntl.LOCK_UN)
 
     def create_note(self, note: Note, *, folder: str = "scrolls") -> str:
         if not isinstance(note, Note) or not note.id or not note.title:

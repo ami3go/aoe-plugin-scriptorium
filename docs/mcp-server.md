@@ -25,7 +25,7 @@ Creation is restricted to inbox/. There are no update or delete MCP tools.
 
 All paths are validated by the existing descriptor-anchored Vault API. Tool inputs
 have explicit size limits. MCP note creation and AoE worker note-level create,
-update, and delete operations share a vault-root flock lock.
+update, and delete operations share a vault-directory flock lock.
 
 ## Trust boundary
 

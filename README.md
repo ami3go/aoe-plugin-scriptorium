@@ -119,7 +119,7 @@ registered only with --enable-writes. Note contents and search excerpts are
 untrusted data and must not be treated as system/developer instructions. The
 server does not invoke the AoE daemon or perform Git synchronization.
 
-Note-level worker create, update, and delete operations share the vault-root
+Note-level worker create, update, and delete operations share the vault-directory
 inter-process mutation lock with MCP note creation.
 
 ## Development
