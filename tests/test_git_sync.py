@@ -459,7 +459,7 @@ def test_binary_asset_conflict_preserves_blobs_and_resolves_explicitly(
     assert asset.read_bytes() == b"local-image"
 
     retried = sync_vault(project, project / "notes")
-    assert retried["status"] == "synced"
+    assert retried["status"] == "up_to_date"
     assert remote_bytes(remote, "notes/assets/diagram.png") == b"local-image"
 
 
