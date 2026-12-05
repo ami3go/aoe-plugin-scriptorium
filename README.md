@@ -81,7 +81,7 @@ The `vault_path` setting is per-project and defaults to `notes`, relative to the
 | Daily Scroll | Creates or opens today's daily note. |
 | Save Agent Reply | Saves the latest completed structured-agent reply. |
 | Link Context | Adds deduplicated session/worktree/file references to an existing note's frontmatter. |
-| Sync Now | Serializes vault sync, commits only vault Markdown through a private index, retries queued offline commits, and reports conflicts in the pane. |
+| Sync Now | Serializes vault sync, commits Markdown plus allowlisted assets under assets/ through a private index, retries queued offline commits, and reports note/asset conflicts in the pane. |
 | Resolve Note Conflict | Explicitly selects the preserved local or remote version for each conflicting note, then retries sync. |
 
 ## Permissions and privacy
@@ -129,7 +129,7 @@ browser is not yet implemented; do not treat the current pane as a full editor.
 
 Scriptorium stores ordinary Markdown with YAML frontmatter. Unknown frontmatter fields and the Markdown body are preserved on read/write; task checkboxes remain ordinary Markdown text. The read-only index extracts YAML/inline tags and wikilinks, reports unresolved and ambiguous targets, and makes uniquely resolved links navigable from the pane. Tag rows provide tag-filtered note lists.
 
-This is not a full Obsidian runtime. The plugin does not implement Obsidian community plugins, Dataview, block references, transclusion/embedded-note rendering, graph view, or attachment import. Asset links are accepted only as safe relative paths below assets/; the plugin does not yet copy, synchronize, or render attachment files. The pane preview uses AoE's host-rendered comment block and does not inject custom HTML or JavaScript.
+This is not a full Obsidian runtime. The plugin does not implement Obsidian community plugins, Dataview, block references, transclusion/embedded-note rendering, or graph view. It can import allowlisted project files into assets/, synchronize those assets through Git, and write portable Markdown links/embeds. AoE's pane renderer sanitizes Markdown and suppresses embedded image loads; Obsidian renders the imported image assets from the vault. The plugin does not inject custom HTML or JavaScript.
 
 ## Development install and packaging
 
@@ -169,4 +169,4 @@ remain unverified.
 - If the upstream is ahead and the local worktree is clean under the guard, Sync Now fast-forwards the local branch and worktree. If the local branch has diverged, it reports branch_diverged and leaves the branch untouched.
 - Git hooks are disabled for Scriptorium's Git invocations. Git credentials and transport remain governed by the user's existing Git configuration. Review repository remotes and credential helpers as trusted local configuration.
 
-The sync engine commits Markdown notes only. Non-Markdown attachments are not synchronized until attachment import and ownership rules are implemented.
+The sync engine commits Markdown notes and allowlisted regular assets under assets/ (10 MiB per file); unsupported files, symlinks, hard links, and unsafe remote tree entries are refused.
