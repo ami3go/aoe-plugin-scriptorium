@@ -11,6 +11,7 @@ Status definitions:
 |---|---|---|---|---|
 | Manifest and worker RPC | Implemented | Yes | Pending | Confirm clean install on AoE |
 | Vault persistence and path security | Implemented | Yes | Pending | Review on supported host OSes |
+| Standalone MCP server | Implemented: stdio search/read/list; create tool requires explicit write opt-in and is restricted to inbox/ | Yes | Pending | Verify with Claude Code and another MCP client |
 | Inbox capture | Implemented | Yes | Pending | AoE interactive smoke test |
 | Daily Scroll | Implemented | Yes | Pending | AoE timezone and concurrency smoke test |
 | Save Agent Reply | Disabled: needs API 32 `session.transcript.read`; reports unavailable on API 18 | Yes | N/A | Restore behind a separate API-32 build if wanted |

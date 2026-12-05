@@ -8,11 +8,13 @@ no-follow opens so a symlink cannot redirect an operation outside the root.
 from __future__ import annotations
 
 import errno
+import fcntl
 import os
 import re
 import stat
 import unicodedata
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -487,6 +489,18 @@ class Vault:
             os.close(root_fd)
         return found
 
+    @contextmanager
+    def _mutation_lock(self):
+        """Serialize note-level mutations by locking the already-open vault directory."""
+        self._ensure_open()
+        # flock works on the directory descriptor on supported Linux filesystems.
+        # This avoids adding a lock artifact that Git sync would see as an unsafe file.
+        fcntl.flock(self._root_fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(self._root_fd, fcntl.LOCK_UN)
+
     def create_note(self, note: Note, *, folder: str = "scrolls") -> str:
         if not isinstance(note, Note) or not note.id or not note.title:
             raise VaultFormatError("create_note requires a note with an id and title")
@@ -499,7 +513,8 @@ class Vault:
         )
         slug = re.sub(r"-+", "-", slug).strip("-_")[:64] or "note"
         path = "/".join((*folder_parts, f"{slug}-{note.id[:8]}.md"))
-        self.create_text(path, note.to_markdown())
+        with self._mutation_lock():
+            self.create_text(path, note.to_markdown())
         return path
 
     def read_note(self, path: str | os.PathLike[str]) -> Note:
@@ -508,11 +523,13 @@ class Vault:
     def update_note(self, path: str | os.PathLike[str], note: Note) -> None:
         if not isinstance(note, Note):
             raise VaultFormatError("update_note requires a Note")
-        existing = self.read_note(path)
-        if existing.id != note.id:
-            raise VaultConflict("Updated note id does not match the stored note")
-        note.touch()
-        self.write_text(path, note.to_markdown())
+        with self._mutation_lock():
+            existing = self.read_note(path)
+            if existing.id != note.id:
+                raise VaultConflict("Updated note id does not match the stored note")
+            note.touch()
+            self.write_text(path, note.to_markdown())
 
     def delete_note(self, path: str | os.PathLike[str]) -> None:
-        self.delete_text(path)
+        with self._mutation_lock():
+            self.delete_text(path)

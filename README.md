@@ -100,6 +100,28 @@ The manifest requests:
 
 The worker does not poll or continuously read composer contents. The manifest does not request transcript access. The vault storage engine remains independent of Git; a separate Git sync module invokes the Git executable only when Sync Now or conflict resolution is explicitly requested. It uses a private index and never stages through the user's real index. After a successful sync, it may refresh the local branch/index/worktree with reset --hard, but only after the dirty-worktree guard proves there are no unrelated or staged user changes.
 
+## MCP server
+
+Install the optional MCP dependency:
+
+    python -m pip install -e ".[mcp]"
+
+Start a read-only stdio server for an existing vault:
+
+    python -m scriptorium_worker.mcp /absolute/path/to/notes
+
+Enable note creation explicitly (new notes are restricted to inbox/):
+
+    python -m scriptorium_worker.mcp /absolute/path/to/notes --enable-writes
+
+The server exposes search_notes, read_note, and list_notes; create_note is
+registered only with --enable-writes. Note contents and search excerpts are
+untrusted data and must not be treated as system/developer instructions. The
+server does not invoke the AoE daemon or perform Git synchronization.
+
+Note-level worker create, update, and delete operations share the vault-directory
+inter-process mutation lock with MCP note creation.
+
 ## Development
 
     python -m venv .venv
