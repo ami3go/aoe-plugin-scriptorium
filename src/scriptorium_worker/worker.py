@@ -37,6 +37,7 @@ REPLACE_NOTE_METHOD = "scriptorium.replace_note"
 APPEND_NOTE_METHOD = "scriptorium.append_note"
 SEARCH_COMPOSER_METHOD = "scriptorium.search_from_composer"
 EDIT_COMPOSER_METHOD = "scriptorium.prepare_note_edit"
+OPEN_TODAY_METHOD = "scriptorium.open_today"
 IMPORT_ASSET_METHOD = "scriptorium.import_asset"
 PANE_ID = "scriptorium_pane"
 _SELECTED_NOTE_PATHS: dict[str, str] = {}
@@ -887,6 +888,12 @@ def _push_vault_pane(
                         "icon": "arrow-left",
                         "method": LIST_NOTES_METHOD,
                     },
+                    {
+                        "kind": "action",
+                        "label": "Today",
+                        "icon": "calendar-days",
+                        "method": OPEN_TODAY_METHOD,
+                    },
                     {"kind": "heading", "text": note.title},
                     {
                         "kind": "row",
@@ -895,10 +902,8 @@ def _push_vault_pane(
                         "icon": "file-text",
                     },
                     {
-                        "kind": "comment",
-                        "author": "Scriptorium note",
-                        "body": note.body[:40_000] or "_This note is empty._",
-                        "resolved": False,
+                        "kind": "markdown",
+                        "text": note.body[:40_000] or "_This note is empty._",
                     },
                     *(
                         [
@@ -1094,6 +1099,12 @@ def _push_vault_pane(
         blocks.extend(
             [
                 {"kind": "divider"},
+                {
+                    "kind": "action",
+                    "label": "Today",
+                    "icon": "calendar-days",
+                    "method": OPEN_TODAY_METHOD,
+                },
                 {
                     "kind": "action",
                     "label": "Sync Now",
@@ -1406,6 +1417,7 @@ def process_request(
         SEARCH_COMPOSER_METHOD,
         EDIT_COMPOSER_METHOD,
         IMPORT_ASSET_METHOD,
+        OPEN_TODAY_METHOD,
         SYNC_ACTION_METHOD,
         RESOLVE_CONFLICT_ACTION_METHOD,
     }:
@@ -1434,6 +1446,8 @@ def process_request(
                 result = _prepare_note_edit(_require_host(host_rpc), params)
             elif method == IMPORT_ASSET_METHOD:
                 result = _import_asset(_require_host(host_rpc), params)
+            elif method == OPEN_TODAY_METHOD:
+                result = _daily_scroll(_require_host(host_rpc), params)
             else:
                 result = _resolve_note_conflict(_require_host(host_rpc), params)
         except RpcFault as fault:
