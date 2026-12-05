@@ -289,7 +289,8 @@ def _validate_sync_tree(repo: Path, vault_rel: str, commit: str) -> str | None:
         if not record:
             continue
         try:
-            metadata, path_bytes = record.split(b"\\t", 1)
+            separator = b"\t" if b"\t" in record else br"\t"
+            metadata, path_bytes = record.split(separator, 1)
             fields = metadata.split()
             if len(fields) < 3:
                 raise ValueError("incomplete tree entry")
