@@ -947,3 +947,40 @@ def test_composer_action_payloads_use_only_host_schema_keys(project: Path) -> No
     assert payloads
     for payload in payloads:
         assert set(payload) <= allowed, set(payload) - allowed
+
+
+def test_first_sync_after_attachment_import_includes_asset(tmp_path: Path) -> None:
+    # Regression for #23: live host run pushed notes but not the imported asset.
+    from test_git_sync import git, make_remote, remote_bytes
+
+    from scriptorium_worker.git_sync import sync_vault
+
+    project, remote = make_remote(tmp_path)
+    host = FakeHost(project)
+    content = b"\x89PNG\r\n\x1a\n" + bytes(range(96))
+    (project / "pic.png").write_bytes(content)
+    with Vault(project / "notes") as vault:
+        path = vault.create_note(Note.create("Asset note", "Body"))
+    opened = {
+        "jsonrpc": "2.0",
+        "method": worker.OPEN_NOTE_METHOD,
+        "params": {"session_id": "session-1", "path": path},
+    }
+    assert worker.process_request(opened, host) is None
+    imported = worker.process_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": worker.IMPORT_ASSET_METHOD,
+            "params": {"session_id": "session-1", "composer": {"text": "pic.png"}},
+        },
+        host,
+    )
+    asset_path = imported["result"]["path"]
+    (project / "pic.png").unlink()
+
+    result = sync_vault(project, project / "notes")
+
+    assert result["status"] == "synced", result
+    assert remote_bytes(remote, f"notes/{asset_path}") == content
+    assert git(project, "status", "--short") == ""
