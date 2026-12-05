@@ -671,7 +671,9 @@ def test_composer_actions_are_published_and_edit_selected_note(project: Path) ->
         "method": worker.EDIT_COMPOSER_METHOD,
         "params": {"session_id": "session-1"},
     }
+    calls_before_edit = len(host.calls)
     assert worker.process_request(prepare_request, host) is None
+    assert len(host.calls) > calls_before_edit
     with Vault(project / "notes") as vault:
         assert vault.read_note(path).body == "Original body"
 
