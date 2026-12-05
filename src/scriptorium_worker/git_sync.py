@@ -285,7 +285,7 @@ def _validate_sync_tree(repo: Path, vault_rel: str, commit: str) -> str | None:
         ["ls-tree", "-r", "-z", commit, "--", f":(literal){vault_rel}"],
     )
     prefix = vault_rel + "/"
-    for record in result.stdout.split(b"\\0"):
+    for record in result.stdout.split(b"\0"):
         if not record:
             continue
         try:
