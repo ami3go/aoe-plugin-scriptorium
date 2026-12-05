@@ -54,9 +54,21 @@ def remote_file(remote: Path, path: str) -> str:
     return result.stdout
 
 
+def remote_bytes(remote: Path, path: str) -> bytes:
+    result = subprocess.run(
+        ["git", "--git-dir", str(remote), "show", f"refs/heads/main:{path}"],
+        check=True,
+        capture_output=True,
+    )
+    return result.stdout
+
+
 def test_sync_commits_only_vault_notes_and_preserves_user_index(tmp_path: Path) -> None:
     project, remote = make_remote(tmp_path)
     (project / "notes" / "new.md").write_text("new note\n", encoding="utf-8")
+    (project / "notes" / "assets").mkdir()
+    asset_bytes = b"\\x89PNG\\r\\n\\x1a\\nasset-bytes"
+    (project / "notes" / "assets" / "diagram.png").write_bytes(asset_bytes)
     (project / "user-change.txt").write_text("staged by user\n", encoding="utf-8")
     git(project, "add", "user-change.txt")
 
@@ -78,6 +90,7 @@ def test_sync_commits_only_vault_notes_and_preserves_user_index(tmp_path: Path) 
 
     assert result["status"] == "synced"
     assert remote_file(remote, "notes/new.md") == "new note\n"
+    assert remote_bytes(remote, "notes/assets/diagram.png") == asset_bytes
     remote_tree = subprocess.run(
         ["git", "--git-dir", str(remote), "ls-tree", "-r", "--name-only", "refs/heads/main"],
         check=True,
@@ -402,3 +415,71 @@ def test_ignored_file_collision_blocks_remote_fast_forward(tmp_path: Path) -> No
     assert result["status"] == "blocked_dirty"
     assert cache.read_text(encoding="utf-8") == "private local cache\n"
     assert git(project, "rev-parse", "HEAD") == before_head
+
+
+
+def test_binary_asset_conflict_preserves_blobs_and_resolves_explicitly(
+    tmp_path: Path,
+) -> None:
+    project, remote = make_remote(tmp_path)
+    assets = project / "notes" / "assets"
+    assets.mkdir()
+    asset = assets / "diagram.png"
+    asset.write_bytes(b"base-image")
+    git(project, "add", "notes/assets/diagram.png")
+    git(project, "commit", "-m", "add image")
+    git(project, "push", "origin", "main")
+
+    asset.write_bytes(b"local-image")
+    clone = tmp_path / "remote-clone"
+    subprocess.run(
+        ["git", "clone", str(remote), str(clone)],
+        check=True,
+        capture_output=True,
+    )
+    git(clone, "config", "user.name", "Remote User")
+    git(clone, "config", "user.email", "remote@example.invalid")
+    (clone / "notes" / "assets" / "diagram.png").write_bytes(b"remote-image")
+    git(clone, "add", "notes/assets/diagram.png")
+    git(clone, "commit", "-m", "remote image")
+    git(clone, "push", "origin", "main")
+
+    result = sync_vault(project, project / "notes")
+    assert result["status"] == "conflict"
+    assert result["paths"] == ["assets/diagram.png"]
+
+    resolved = resolve_conflict(
+        project,
+        project / "notes",
+        result["conflict_id"],
+        "assets/diagram.png",
+        "local",
+    )
+    assert resolved["status"] == "resolved"
+    assert asset.read_bytes() == b"local-image"
+
+    retried = sync_vault(project, project / "notes")
+    assert retried["status"] == "synced"
+    assert remote_bytes(remote, "notes/assets/diagram.png") == b"local-image"
+
+
+def test_git_sync_refuses_unsafe_remote_symlink_inside_assets(tmp_path: Path) -> None:
+    project, remote = make_remote(tmp_path)
+    clone = tmp_path / "remote-clone"
+    subprocess.run(
+        ["git", "clone", str(remote), str(clone)],
+        check=True,
+        capture_output=True,
+    )
+    git(clone, "config", "user.name", "Remote User")
+    git(clone, "config", "user.email", "remote@example.invalid")
+    assets = clone / "notes" / "assets"
+    assets.mkdir()
+    (assets / "escape.png").symlink_to("../../outside.png")
+    git(clone, "add", "notes/assets/escape.png")
+    git(clone, "commit", "-m", "add unsafe symlink")
+    git(clone, "push", "origin", "main")
+
+    result = sync_vault(project, project / "notes")
+    assert result["status"] == "blocked_unsafe_remote"
+    assert not (project / "notes" / "assets" / "escape.png").exists()
