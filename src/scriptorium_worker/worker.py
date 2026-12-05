@@ -532,16 +532,9 @@ def _import_asset(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
 
 def _prepare_note_edit(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     session_id = params.get("session_id")
-    with _SELECTED_NOTE_LOCK:
-        path = _SELECTED_NOTE_PATHS.get(session_id) if isinstance(session_id, str) else None
-    if not path:
-        raise RpcFault(-32004, "Select a note in the Scriptorium pane first")
     session, vault = _session_and_vault(host_rpc, session_id)
     try:
-        try:
-            note = vault.read_note(path)
-        except VaultError as exc:
-            raise RpcFault(-32004, "The selected note is no longer available") from exc
+        path, note = _selected_note_for_action(vault, session_id, params)
         if len(note.body.encode("utf-8")) > 16 * 1024:
             raise RpcFault(-32009, "The selected note exceeds the host composer edit limit")
         _push_vault_pane(
