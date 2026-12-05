@@ -403,6 +403,7 @@ def test_manifest_declares_required_grants_and_ui_slots() -> None:
         "scriptorium_append_note",
         "scriptorium_search_notes",
         "scriptorium_edit_note",
+        "scriptorium_import_asset",
     }
     vault_setting = next(
         item for item in manifest["settings"] if item["key"] == "vault_path"
@@ -757,3 +758,71 @@ def test_composer_edit_action_disables_notes_over_host_draft_limit(project: Path
     }
     assert actions["scriptorium_edit_note"]["disabled"] is True
     assert "draft_operation" not in actions["scriptorium_edit_note"]
+
+
+
+def test_import_asset_copies_binary_and_links_selected_note(project: Path) -> None:
+    host = FakeHost(project)
+    source_dir = project / "fixtures"
+    source_dir.mkdir()
+    content = b"\x89PNG\r\n\x1a\n\x00binary-image"
+    (source_dir / "diagram.png").write_bytes(content)
+    with Vault(project / "notes") as vault:
+        path = vault.create_note(Note.create("Asset note", "Before attachment."))
+
+    open_request = {
+        "jsonrpc": "2.0",
+        "method": worker.OPEN_NOTE_METHOD,
+        "params": {"session_id": "session-1", "path": path},
+    }
+    assert worker.process_request(open_request, host) is None
+
+    import_request = {
+        "jsonrpc": "2.0",
+        "id": 41,
+        "method": worker.IMPORT_ASSET_METHOD,
+        "params": {
+            "session_id": "session-1",
+            "composer": {"text": "fixtures/diagram.png"},
+        },
+    }
+    response = worker.process_request(import_request, host)
+    assert response["result"]["action"] == "import_asset"
+    asset_path = response["result"]["path"]
+    with Vault(project / "notes") as vault:
+        assert vault.read_bytes(asset_path) == content
+        note = vault.read_note(path)
+    assert f"![diagram]({asset_path})" in note.body
+
+
+def test_import_asset_rejects_traversal_and_symlink_sources(project: Path) -> None:
+    host = FakeHost(project)
+    outside = project.parent / "outside.png"
+    outside.write_bytes(b"outside")
+    (project / "linked.png").symlink_to(outside)
+    with Vault(project / "notes") as vault:
+        path = vault.create_note(Note.create("Asset note", "Body"))
+
+    open_request = {
+        "jsonrpc": "2.0",
+        "method": worker.OPEN_NOTE_METHOD,
+        "params": {"session_id": "session-1", "path": path},
+    }
+    assert worker.process_request(open_request, host) is None
+
+    for source in ("../outside.png", "linked.png"):
+        request = {
+            "jsonrpc": "2.0",
+            "id": 42,
+            "method": worker.IMPORT_ASSET_METHOD,
+            "params": {
+                "session_id": "session-1",
+                "composer": {"text": source},
+            },
+        }
+        response = worker.process_request(request, host)
+        assert "error" in response
+    with Vault(project / "notes") as vault:
+        assert not any(item.startswith("assets/") for item in vault.list_markdown())
+
+
