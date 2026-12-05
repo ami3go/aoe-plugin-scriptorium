@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from scriptorium_worker.mcp import create_server, _limit, _text  # noqa: E402
-from scriptorium_worker.vault import Note, Vault  # noqa: E402
+from scriptorium_worker.mcp import _limit, _text, create_server
+from scriptorium_worker.vault import Note, Vault
 
 
 def test_server_is_read_only_by_default(tmp_path: Path) -> None:
