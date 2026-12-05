@@ -925,3 +925,25 @@ def test_manifest_ui_entries_only_use_page_keys_on_page_slots() -> None:
     for entry in manifest["ui"]:
         if entry["slot"] != "page":
             assert not page_only & entry.keys(), entry["id"]
+
+
+def test_composer_action_payloads_use_only_host_schema_keys(project: Path) -> None:
+    # AoE 1.26.1 rejects unknown fields (e.g. "params") in composer-action payloads.
+    allowed = {"label", "method", "icon", "tone", "tooltip", "disabled", "draft_operation"}
+    host = FakeHost(project)
+    with Vault(project / "notes") as vault:
+        path = vault.create_note(Note.create("Schema note", "Body"))
+    request = {
+        "jsonrpc": "2.0",
+        "method": worker.OPEN_NOTE_METHOD,
+        "params": {"session_id": "session-1", "path": path},
+    }
+    assert worker.process_request(request, host) is None
+    payloads = [
+        params["payload"]
+        for method, params in host.calls
+        if method == "ui.state.set" and params.get("slot") == "composer-action"
+    ]
+    assert payloads
+    for payload in payloads:
+        assert set(payload) <= allowed, set(payload) - allowed
