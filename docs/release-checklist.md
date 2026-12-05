@@ -48,6 +48,7 @@ capabilities before testing.
 - [ ] Link an existing note to the active session, worktree, and a project-relative file.
 - [ ] Confirm traversal and symlink escape attempts fail without writing outside the vault.
 - [ ] Confirm the pane renders in the web dashboard and TUI; record differences.
+- [ ] Select a note, click Edit selected note, edit its composer draft, and save with Replace selected note; verify frontmatter and note identity remain unchanged.
 - [ ] Confirm web Markdown sanitization and TUI plain-text fallback.
 - [ ] Confirm plugin disable/re-enable and update behavior.
 - [ ] Run Sync Now against a disposable remote and verify only vault Markdown is committed.
@@ -60,9 +61,8 @@ capabilities before testing.
 
 ## Not release-ready until separately implemented
 
-- Full editable note browser and search UI.
-- Attachment import and image rendering.
-- Git synchronization, conflict preservation, and recovery.
+- Live verification of composer-based note editing, search, and the pane on the supported AoE host.
+- Attachment import and embedded-image rendering.
 - Live AoE compatibility evidence for the declared host range.
 
 ## Evidence record
