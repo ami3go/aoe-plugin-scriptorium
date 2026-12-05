@@ -88,7 +88,7 @@ def test_sync_commits_only_vault_notes_and_preserves_user_index(tmp_path: Path) 
 
     result = sync_vault(project, project / "notes")
 
-    assert result["status"] == "synced"
+    assert result["status"] == "synced", result
     assert remote_file(remote, "notes/new.md") == "new note\n"
     assert remote_bytes(remote, "notes/assets/diagram.png") == asset_bytes
     remote_tree = subprocess.run(
