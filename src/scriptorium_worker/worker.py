@@ -18,6 +18,7 @@ import threading
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, TextIO
+from urllib.parse import quote
 
 from .git_sync import GitSyncError, resolve_conflict, sync_vault
 from .index import NoteIndex
@@ -915,6 +916,7 @@ def _push_vault_pane(
                                         "kind": "row",
                                         "label": "Session",
                                         "value": link.get("session_id", ""),
+                                        "href": f"/session/{quote(link.get('session_id', ''), safe='')}?focus=1",
                                         "icon": "terminal",
                                     }
                                     for link in note.metadata.get("context_links", [])
