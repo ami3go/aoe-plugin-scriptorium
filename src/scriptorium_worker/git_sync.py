@@ -151,7 +151,15 @@ def _path_is_in_vault(path: str, vault_rel: str) -> bool:
 
 
 def _is_syncable_relative(relative_path: str) -> bool:
-    normalized = relative_path.replace("\\", "/")
+    if (
+        not relative_path
+        or "\\" in relative_path
+        or "\x00" in relative_path
+        or PurePosixPath(relative_path).is_absolute()
+        or any(part in {"", ".", ".."} for part in relative_path.split("/"))
+    ):
+        return False
+    normalized = relative_path
     if normalized.casefold().endswith(".md"):
         return True
     if not normalized.startswith("assets/"):
