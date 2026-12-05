@@ -46,6 +46,8 @@ capabilities before testing.
 - [ ] Append composer text to Daily Scroll using the explicit composer action.
 - [ ] Save a completed structured-agent reply and confirm repeated saves are idempotent.
 - [ ] Link an existing note to the active session, worktree, and a project-relative file.
+- [ ] Select a note, enter a project-relative attachment path in the composer, click Import attachment, and verify the binary appears under `assets/` with a relative Markdown link in the note.
+- [ ] Verify attachment import rejects traversal, symlink sources, unsupported extensions, hard links, and files larger than 10 MiB.
 - [ ] Confirm traversal and symlink escape attempts fail without writing outside the vault.
 - [ ] Confirm the pane renders in the web dashboard and TUI; record differences.
 - [ ] Select a note, click Edit selected note, edit its composer draft, and save with Replace selected note; verify frontmatter and note identity remain unchanged.
@@ -61,8 +63,8 @@ capabilities before testing.
 
 ## Not release-ready until separately implemented
 
-- Live verification of composer-based note editing, search, and the pane on the supported AoE host.
-- Attachment import and embedded-image rendering.
+- Live verification of composer-based note editing, search, attachment import, and the pane on the supported AoE host.
+- Embedded-image rendering inside the AoE pane (host renderer intentionally suppresses image loads; Obsidian vault rendering is the supported path).
 - Live AoE compatibility evidence for the declared host range.
 
 ## Evidence record
