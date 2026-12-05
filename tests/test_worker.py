@@ -490,7 +490,8 @@ def test_link_context_persists_multiple_deduplicated_contexts(project: Path) -> 
         if method == "ui.state.set" and params.get("slot") == "pane"
     ][-1]
     context = next(block for block in pane["blocks"] if block.get("title") == "Context links")
-    assert any(child.get("value") == "session-1" for child in context["children"])
+    session_row = next(child for child in context["children"] if child.get("value") == "session-1")
+    assert session_row["href"] == "/session/session-1?focus=1"
     assert any(
         child.get("value") == "src/worker.py" and child.get("sublabel") == "available"
         for child in context["children"]
