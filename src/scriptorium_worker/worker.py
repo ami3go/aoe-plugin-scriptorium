@@ -250,7 +250,7 @@ def _push_composer_capture(
             (
                 f"{selected_path}\\0{selected_note.id}\\0"
                 f"{selected_note.metadata.get('updated', '')}\\0{edit_text}"
-            ).encode("utf-8")
+            ).encode()
         ).hexdigest()[:24]
         if edit_allowed and selected_note is not None and selected_path is not None
         else None
