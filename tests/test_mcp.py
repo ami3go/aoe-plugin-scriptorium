@@ -27,7 +27,7 @@ def test_validation_rejects_oversized_and_nul_values() -> None:
     with pytest.raises(ValueError):
         _text("x" * 50_001, "body", 50_000)
     with pytest.raises(ValueError):
-        _text("bad\\x00path", "path", 100)
+        _text("bad\x00path", "path", 100)
     with pytest.raises(ValueError):
         _limit(0, 10)
 
