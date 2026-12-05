@@ -563,8 +563,9 @@ def test_pane_open_note_and_back_actions_render_selected_note(project: Path) -> 
         if method == "ui.state.set" and params.get("slot") == "pane"
     ][-1]
     assert any(block.get("text") == "Selected note" for block in pane["blocks"])
-    comment = next(block for block in pane["blocks"] if block.get("kind") == "comment")
-    assert comment["body"] == "The body is preserved."
+    markdown = next(block for block in pane["blocks"] if block.get("kind") == "markdown")
+    assert markdown["text"] == "The body is preserved."
+    assert any(block.get("method") == worker.OPEN_TODAY_METHOD for block in pane["blocks"])
     assert any(block.get("method") == worker.LIST_NOTES_METHOD for block in pane["blocks"])
 
     back_request = {
