@@ -659,6 +659,15 @@ def test_composer_actions_are_published_and_edit_selected_note(project: Path) ->
     assert composer_actions["scriptorium_replace_note"]["disabled"] is False
     assert composer_actions["scriptorium_append_note"]["disabled"] is False
 
+    prepare_request = {
+        "jsonrpc": "2.0",
+        "method": worker.EDIT_COMPOSER_METHOD,
+        "params": {"session_id": "session-1"},
+    }
+    assert worker.process_request(prepare_request, host) is None
+    with Vault(project / "notes") as vault:
+        assert vault.read_note(path).body == "Original body"
+
     replace_request = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -727,3 +736,24 @@ def test_composer_search_action_filters_vault_notes(project: Path) -> None:
     ][-1]
     matches = next(block for block in pane["blocks"] if block.get("title") == "Matches")
     assert [row["params"]["path"] for row in matches["children"]] == [match_path]
+
+
+
+def test_composer_edit_action_disables_notes_over_host_draft_limit(project: Path) -> None:
+    host = FakeHost(project)
+    with Vault(project / "notes") as vault:
+        path = vault.create_note(Note.create("Large note", "x" * (16 * 1024 + 1)))
+
+    request = {
+        "jsonrpc": "2.0",
+        "method": worker.OPEN_NOTE_METHOD,
+        "params": {"session_id": "session-1", "path": path},
+    }
+    assert worker.process_request(request, host) is None
+    actions = {
+        params["id"]: params["payload"]
+        for method, params in host.calls
+        if method == "ui.state.set" and params.get("slot") == "composer-action"
+    }
+    assert actions["scriptorium_edit_note"]["disabled"] is True
+    assert "draft_operation" not in actions["scriptorium_edit_note"]
