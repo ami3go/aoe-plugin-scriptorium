@@ -103,3 +103,7 @@ platforms = ["linux", "macos"]
 [[ui]]
 slot = "composer-action"
 id = "scriptorium_edit_note"
+
+[[ui]]
+slot = "composer-action"
+id = "scriptorium_import_asset"
