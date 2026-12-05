@@ -293,7 +293,8 @@ def _validate_sync_tree(repo: Path, vault_rel: str, commit: str) -> str | None:
             mode, object_type, oid = metadata.split()
             path = path_bytes.decode("utf-8", "surrogateescape")
         except (ValueError, UnicodeDecodeError):
-            return "The upstream vault tree contains an unsupported Git entry."
+            sample = record[:120].hex()
+            return f"The upstream vault tree contains an unsupported Git entry ({sample})."
         if not path.startswith(prefix):
             return "The upstream vault tree contains a path outside the configured vault."
         relative = path[len(prefix) :]
