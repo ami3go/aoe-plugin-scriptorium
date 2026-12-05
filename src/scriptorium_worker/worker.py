@@ -43,6 +43,8 @@ IMPORT_ASSET_METHOD = "scriptorium.import_asset"
 PANE_ID = "scriptorium_pane"
 _SELECTED_NOTE_PATHS: dict[str, str] = {}
 _SELECTED_NOTE_LOCK = threading.Lock()
+_PANE_PUBLISHED: set[str] = set()
+_PANE_PUBLISHED_LOCK = threading.Lock()
 MAX_CAPTURE_CHARS = 16_000
 MAX_ASSET_BYTES = 10 * 1024 * 1024
 ASSET_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".txt", ".csv", ".json", ".log", ".md", ".zip"}
@@ -655,7 +657,15 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(session_id, str) or not session_id:
         raise RpcFault(-32602, "A session_id is required")
 
-    turn = host_rpc.call("sessions.last_turn.get", {"session_id": session_id})
+    try:
+        turn = host_rpc.call("sessions.last_turn.get", {"session_id": session_id})
+    except RpcFault as exc:
+        # Reading transcripts needs session.transcript.read (plugin API 32+), which
+        # this manifest does not request so that stable AoE hosts can load it.
+        raise RpcFault(
+            -32004,
+            "Save Agent Reply is not available on this AoE version",
+        ) from exc
     if not isinstance(turn, dict):
         raise RpcFault(-32603, "AoE returned an invalid transcript response")
     turn_id = turn.get("turn_id")
@@ -1496,6 +1506,21 @@ def process_request(
             return None if notification else _error(req_id, -32603, "Internal error")
         return None if notification else _result(req_id, result)
 
+    if method == "session.status.changed" and notification:
+        # Hosts older than plugin API 19 send no lifecycle events, so the first status
+        # change seen for a session is what publishes its pane and composer actions.
+        if host_rpc is not None and isinstance(params, dict):
+            session_id = params.get("session_id")
+            if isinstance(session_id, str) and session_id:
+                with _PANE_PUBLISHED_LOCK:
+                    first_seen = session_id not in _PANE_PUBLISHED
+                    _PANE_PUBLISHED.add(session_id)
+                if first_seen:
+                    try:
+                        _list_notes(host_rpc, {"session_id": session_id})
+                    except RpcFault as fault:
+                        host_rpc.stderr.write(f"Scriptorium pane publish skipped: {fault.message}\n")
+        return None
     if method == "session.lifecycle.changed" and notification:
         if (
             host_rpc is not None
