@@ -383,6 +383,7 @@ def test_manifest_declares_required_grants_and_ui_slots() -> None:
         "session.read",
         "session.transcript.read",
         "composer.read",
+        "composer.write",
         "net",
     }
     assert {item["id"] for item in manifest["commands"]} >= {
@@ -401,6 +402,7 @@ def test_manifest_declares_required_grants_and_ui_slots() -> None:
         "scriptorium_replace_note",
         "scriptorium_append_note",
         "scriptorium_search_notes",
+        "scriptorium_edit_note",
     }
     vault_setting = next(
         item for item in manifest["settings"] if item["key"] == "vault_path"
@@ -649,6 +651,11 @@ def test_composer_actions_are_published_and_edit_selected_note(project: Path) ->
     assert composer_actions["scriptorium_replace_note"]["method"] == worker.REPLACE_NOTE_METHOD
     assert composer_actions["scriptorium_append_note"]["method"] == worker.APPEND_NOTE_METHOD
     assert composer_actions["scriptorium_search_notes"]["method"] == worker.SEARCH_COMPOSER_METHOD
+    assert composer_actions["scriptorium_edit_note"]["method"] == worker.EDIT_COMPOSER_METHOD
+    assert composer_actions["scriptorium_edit_note"]["disabled"] is False
+    assert composer_actions["scriptorium_edit_note"]["draft_operation"]["kind"] == "set-text"
+    assert composer_actions["scriptorium_edit_note"]["draft_operation"]["text"] == "Original body"
+    assert len(composer_actions["scriptorium_edit_note"]["draft_operation"]["id"]) > 0
     assert composer_actions["scriptorium_replace_note"]["disabled"] is False
     assert composer_actions["scriptorium_append_note"]["disabled"] is False
 
@@ -692,6 +699,7 @@ def test_note_edit_actions_are_disabled_without_a_selected_note(project: Path) -
     }
     assert composer_actions["scriptorium_replace_note"]["disabled"] is True
     assert composer_actions["scriptorium_append_note"]["disabled"] is True
+    assert composer_actions["scriptorium_edit_note"]["disabled"] is True
 
 
 
