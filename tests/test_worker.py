@@ -109,6 +109,8 @@ def test_ink_creates_durable_inbox_note(project: Path) -> None:
         "ui.state.set",
         "ui.state.set",
         "ui.state.set",
+        "ui.state.set",
+        "ui.state.set",
     ]
 
 
@@ -346,9 +348,11 @@ def test_lifecycle_created_publishes_composer_action(project: Path) -> None:
     ] == [
         "scriptorium_capture",
         "scriptorium_daily_capture",
+        "scriptorium_search_notes",
+        "scriptorium_import_asset",
+        "scriptorium_edit_note",
         "scriptorium_replace_note",
         "scriptorium_append_note",
-        "scriptorium_search_notes",
     ]
 
 
