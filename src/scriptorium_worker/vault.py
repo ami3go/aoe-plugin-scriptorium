@@ -329,10 +329,14 @@ class Vault:
             if fd >= 0:
                 os.close(fd)
 
-    def write_text(self, path: str | os.PathLike[str], content: str) -> None:
+    def read_bytes(self, path: str | os.PathLike[str]) -> bytes:
+        """Read a regular, single-link file without following its final path."""
+        return self._read_bytes(path)
+
+    def write_bytes(self, path: str | os.PathLike[str], content: bytes) -> None:
         """Atomically replace a regular file without following its final path."""
-        if not isinstance(content, str):
-            raise VaultFormatError("Vault content must be text")
+        if not isinstance(content, bytes):
+            raise VaultFormatError("Vault content must be bytes")
         parent_fd, name = self._open_parent(path, create=True)
         temp_name: str | None = None
         try:
@@ -344,7 +348,7 @@ class Vault:
                 stat.S_ISLNK(existing.st_mode) or not stat.S_ISREG(existing.st_mode)
             ):
                 raise VaultSecurityError("Vault writes require a regular file target")
-            temp_name = self._write_temp(parent_fd, name, content.encode("utf-8"))
+            temp_name = self._write_temp(parent_fd, name, content)
             try:
                 os.replace(
                     temp_name,
@@ -364,10 +368,10 @@ class Vault:
                     pass
             os.close(parent_fd)
 
-    def create_text(self, path: str | os.PathLike[str], content: str) -> None:
-        """Atomically create a new file, refusing to replace any existing entry."""
-        if not isinstance(content, str):
-            raise VaultFormatError("Vault content must be text")
+    def create_bytes(self, path: str | os.PathLike[str], content: bytes) -> None:
+        """Atomically create a new binary file, refusing to replace any existing entry."""
+        if not isinstance(content, bytes):
+            raise VaultFormatError("Vault content must be bytes")
         parent_fd, name = self._open_parent(path, create=True)
         temp_name: str | None = None
         try:
@@ -379,7 +383,7 @@ class Vault:
                 if stat.S_ISLNK(existing.st_mode):
                     raise VaultSecurityError("Vault create target cannot be a symlink")
                 raise VaultConflict("A vault file with that name already exists")
-            temp_name = self._write_temp(parent_fd, name, content.encode("utf-8"))
+            temp_name = self._write_temp(parent_fd, name, content)
             try:
                 os.link(
                     temp_name,
@@ -402,6 +406,18 @@ class Vault:
                 except FileNotFoundError:
                     pass
             os.close(parent_fd)
+
+    def write_text(self, path: str | os.PathLike[str], content: str) -> None:
+        """Atomically replace a regular UTF-8 text file."""
+        if not isinstance(content, str):
+            raise VaultFormatError("Vault content must be text")
+        self.write_bytes(path, content.encode("utf-8"))
+
+    def create_text(self, path: str | os.PathLike[str], content: str) -> None:
+        """Atomically create a new UTF-8 text file."""
+        if not isinstance(content, str):
+            raise VaultFormatError("Vault content must be text")
+        self.create_bytes(path, content.encode("utf-8"))
 
     def delete_text(self, path: str | os.PathLike[str]) -> None:
         parent_fd, name = self._open_parent(path, create=False)
