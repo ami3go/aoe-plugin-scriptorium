@@ -10,6 +10,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
+import re
+import stat
 import sys
 import threading
 from datetime import datetime
@@ -34,10 +37,14 @@ REPLACE_NOTE_METHOD = "scriptorium.replace_note"
 APPEND_NOTE_METHOD = "scriptorium.append_note"
 SEARCH_COMPOSER_METHOD = "scriptorium.search_from_composer"
 EDIT_COMPOSER_METHOD = "scriptorium.prepare_note_edit"
+IMPORT_ASSET_METHOD = "scriptorium.import_asset"
 PANE_ID = "scriptorium_pane"
 _SELECTED_NOTE_PATHS: dict[str, str] = {}
 _SELECTED_NOTE_LOCK = threading.Lock()
 MAX_CAPTURE_CHARS = 16_000
+MAX_ASSET_BYTES = 10 * 1024 * 1024
+ASSET_EXTENSIONS = {\".png\", \".jpg\", \".jpeg\", \".gif\", \".webp\", \".pdf\", \".txt\", \".csv\", \".json\", \".log\", \".md\", \".zip\"}
+IMAGE_EXTENSIONS = {\".png\", \".jpg\", \".jpeg\", \".gif\", \".webp\"}
 _MISSING = object()
 
 
@@ -277,6 +284,21 @@ def _push_composer_capture(
             },
         ),
         (
+            "scriptorium_import_asset",
+            {
+                "label": "Import attachment",
+                "method": IMPORT_ASSET_METHOD,
+                "icon": "paperclip",
+                "tooltip": (
+                    "Enter a project-relative file path in the composer, then import it "
+                    "into this note's assets."
+                    if selected_note is not None
+                    else "Select a note before importing an attachment."
+                ),
+                "disabled": selected_note is None,
+            },
+        ),
+        (
             "scriptorium_edit_note",
             {
                 "label": "Edit selected note",
@@ -338,6 +360,134 @@ def _push_composer_capture(
             host_rpc.stderr.write(
                 f"Scriptorium could not publish composer action {action_id}\n"
             )
+
+
+def _read_project_asset(project_root: Path, relative_path: str) -> tuple[str, bytes]:
+    if (
+        not isinstance(relative_path, str)
+        or not relative_path
+        or "\\" in relative_path
+        or "\x00" in relative_path
+        or PurePosixPath(relative_path).is_absolute()
+        or any(part in {"", ".", ".."} for part in relative_path.split("/"))
+    ):
+        raise RpcFault(-32602, "Attachment path must be a clean project-relative path")
+    suffix = PurePosixPath(relative_path).suffix.casefold()
+    if suffix not in ASSET_EXTENSIONS:
+        raise RpcFault(-32602, "Attachment type is not supported")
+    root = project_root.resolve(strict=True)
+    directory_flag = getattr(os, "O_DIRECTORY", 0)
+    nofollow_flag = getattr(os, "O_NOFOLLOW", 0)
+    cloexec_flag = getattr(os, "O_CLOEXEC", 0)
+    root_fd = os.open(root, os.O_RDONLY | directory_flag | cloexec_flag)
+    parent_fd = root_fd
+    file_fd = -1
+    try:
+        parts = relative_path.split("/")
+        for part in parts[:-1]:
+            child_fd = os.open(
+                part,
+                os.O_RDONLY | directory_flag | nofollow_flag | cloexec_flag,
+                dir_fd=parent_fd,
+            )
+            if parent_fd != root_fd:
+                os.close(parent_fd)
+            parent_fd = child_fd
+        file_fd = os.open(
+            parts[-1],
+            os.O_RDONLY | nofollow_flag | cloexec_flag,
+            dir_fd=parent_fd,
+        )
+        before = os.fstat(file_fd)
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            raise RpcFault(-32602, "Attachment must be a regular, single-link file")
+        if before.st_size > MAX_ASSET_BYTES:
+            raise RpcFault(-32602, "Attachment exceeds the 10 MiB import limit")
+        content = bytearray()
+        while True:
+            chunk = os.read(file_fd, min(64 * 1024, MAX_ASSET_BYTES + 1 - len(content)))
+            if not chunk:
+                break
+            content.extend(chunk)
+            if len(content) > MAX_ASSET_BYTES:
+                raise RpcFault(-32602, "Attachment exceeds the 10 MiB import limit")
+        after = os.fstat(file_fd)
+        if (
+            before.st_dev != after.st_dev
+            or before.st_ino != after.st_ino
+            or before.st_size != after.st_size
+            or before.st_mtime_ns != after.st_mtime_ns
+            or len(content) != after.st_size
+        ):
+            raise RpcFault(-32009, "Attachment changed while it was being imported")
+        return PurePosixPath(relative_path).name, bytes(content)
+    except FileNotFoundError as exc:
+        raise RpcFault(-32004, "Attachment file was not found") from exc
+    except OSError as exc:
+        raise RpcFault(-32004, "Attachment could not be read safely") from exc
+    finally:
+        if file_fd >= 0:
+            os.close(file_fd)
+        if parent_fd != root_fd:
+            os.close(parent_fd)
+        os.close(root_fd)
+
+
+def _import_asset(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    relative_path = _composer_text(params, allow_empty=False).strip()
+    if len(relative_path) > 1024:
+        raise RpcFault(-32602, "Attachment path is too long")
+    session, vault = _session_and_vault(host_rpc, session_id)
+    try:
+        with _SELECTED_NOTE_LOCK:
+            note_path = _SELECTED_NOTE_PATHS.get(session_id) if isinstance(session_id, str) else None
+        if not note_path:
+            raise RpcFault(-32004, "Select a note in the Scriptorium pane first")
+        try:
+            note = vault.read_note(note_path)
+        except VaultError as exc:
+            raise RpcFault(-32004, "The selected note is no longer available") from exc
+
+        filename, content = _read_project_asset(Path(session["project_path"]), relative_path)
+        suffix = PurePosixPath(filename).suffix.casefold()
+        stem = PurePosixPath(filename).stem
+        safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip(".-_") or "attachment"
+        digest = hashlib.sha256(content).hexdigest()[:12]
+        destination = f"assets/{safe_stem}-{digest}{suffix}"
+        try:
+            vault.create_bytes(destination, content)
+        except VaultConflict:
+            if vault.read_bytes(destination) != content:
+                raise RpcFault(-32009, "A different attachment already occupies the destination")
+        link = (
+            f"![{safe_stem}]({destination})"
+            if suffix in IMAGE_EXTENSIONS
+            else f"[{safe_stem}{suffix}]({destination})"
+        )
+        separator = (
+            ""
+            if not note.body or note.body.endswith("\n\n")
+            else "\n" if note.body.endswith("\n") else "\n\n"
+        )
+        note.body = f"{note.body}{separator}{link}\n"
+        vault.update_note(note_path, note)
+        _push_vault_pane(
+            host_rpc,
+            session_id,
+            vault,
+            selected_path=note_path,
+            project_root=Path(session["project_path"]),
+        )
+        return {
+            "ok": True,
+            "action": "import_asset",
+            "path": destination,
+            "note_path": note_path,
+            "bytes": len(content),
+        }
+    finally:
+        vault.close()
 
 
 def _prepare_note_edit(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -1252,6 +1402,7 @@ def process_request(
         APPEND_NOTE_METHOD,
         SEARCH_COMPOSER_METHOD,
         EDIT_COMPOSER_METHOD,
+        IMPORT_ASSET_METHOD,
         SYNC_ACTION_METHOD,
         RESOLVE_CONFLICT_ACTION_METHOD,
     }:
@@ -1278,6 +1429,8 @@ def process_request(
                 result = _search_from_composer(_require_host(host_rpc), params)
             elif method == EDIT_COMPOSER_METHOD:
                 result = _prepare_note_edit(_require_host(host_rpc), params)
+            elif method == IMPORT_ASSET_METHOD:
+                result = _import_asset(_require_host(host_rpc), params)
             else:
                 result = _resolve_note_conflict(_require_host(host_rpc), params)
         except RpcFault as fault:
