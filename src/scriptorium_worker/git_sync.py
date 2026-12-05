@@ -310,8 +310,8 @@ def _validate_sync_tree(repo: Path, vault_rel: str, commit: str) -> str | None:
             or not _is_syncable_relative(relative)
         ):
             return (
-                "The upstream vault contains an unsupported file type or path. "
-                "Only regular Markdown notes and allowlisted assets are accepted."
+                "The upstream vault contains an unsupported file type or path "
+                f"(mode={mode!r}, type={object_type!r}, path={relative!r})."
             )
         if relative.startswith("assets/"):
             try:
