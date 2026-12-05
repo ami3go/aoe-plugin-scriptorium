@@ -127,6 +127,20 @@ def test_ink_appends_to_daily_scroll(project: Path) -> None:
     assert "Second capture" in note.body
 
 
+def test_empty_pane_tells_user_to_type_in_composer(project: Path) -> None:
+    host = FakeHost(project)
+
+    _dispatch(host, "open")
+
+    pane = next(
+        params
+        for method, params in host.calls
+        if method == "ui.state.set" and params.get("slot") == "pane"
+    )
+    hints = [block["text"] for block in pane["payload"]["blocks"] if block.get("kind") == "note"]
+    assert any("composer" in text and "Ink to Inbox" in text for text in hints)
+
+
 def test_daily_scroll_is_idempotent_and_pushes_pane(project: Path) -> None:
     host = FakeHost(project)
 

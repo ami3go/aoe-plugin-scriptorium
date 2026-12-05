@@ -1075,8 +1075,8 @@ def _push_vault_pane(
                 {
                     "kind": "note",
                     "text": (
-                        "No notes yet. Use Ink to Inbox or Append to Daily "
-                        "to create your first note."
+                        "No notes yet. Type your note in the composer, then "
+                        "click Ink to Inbox or Append to Daily to save it."
                     ),
                 }
             )
