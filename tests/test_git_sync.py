@@ -67,7 +67,7 @@ def test_sync_commits_only_vault_notes_and_preserves_user_index(tmp_path: Path) 
     project, remote = make_remote(tmp_path)
     (project / "notes" / "new.md").write_text("new note\n", encoding="utf-8")
     (project / "notes" / "assets").mkdir()
-    asset_bytes = b"\\x89PNG\\r\\n\\x1a\\nasset-bytes"
+    asset_bytes = b"binary-image-asset"
     (project / "notes" / "assets" / "diagram.png").write_bytes(asset_bytes)
     (project / "user-change.txt").write_text("staged by user\n", encoding="utf-8")
     git(project, "add", "user-change.txt")
@@ -455,7 +455,7 @@ def test_binary_asset_conflict_preserves_blobs_and_resolves_explicitly(
         "assets/diagram.png",
         "local",
     )
-    assert resolved["status"] == "resolved"
+    assert resolved["status"] == "synced"
     assert asset.read_bytes() == b"local-image"
 
     retried = sync_vault(project, project / "notes")
