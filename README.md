@@ -6,7 +6,7 @@
 
 ## Status
 
-The Markdown vault, durable capture workflows, initial context linking, Git synchronization, and navigable note pane are implemented and covered by automated tests. The pane supports sanitized Markdown preview, tags, wikilinks, conflict resolution, composer-based editing, composer-driven search, and a Today shortcut. The Edit selected note action loads the selected Markdown body into the host composer; the user edits there and explicitly saves with Replace selected note. Secure attachment import is implemented for common file types up to 10 MiB; live AoE host verification and inline image rendering in the AoE pane remain outstanding.
+The Markdown vault, durable capture workflows, note-to-session/worktree/file context linking, Git synchronization, and navigable note pane are implemented and covered by automated tests. The pane supports sanitized Markdown preview, tags, wikilinks, conflict resolution, composer-based editing, composer-driven search, and a Today shortcut. The Edit selected note action loads the selected Markdown body into the host composer; the user edits there and explicitly saves with Replace selected note. Secure attachment import is implemented for common file types up to 10 MiB; live AoE host verification and inline image rendering in the AoE pane remain outstanding.
 
 ## Implemented workflows
 
@@ -122,8 +122,10 @@ are not silently selected. Attachment URLs accepted by the helper must be relati
 assets/; the plugin does not yet import/copy attachments or render embedded images in its pane.
 
 AoE's pane renderer supports host-sanitized Markdown in the web dashboard. The native TUI
-renders pane content as plain text and does not execute pane actions. A custom editable note
-browser is not yet implemented; do not treat the current pane as a full editor.
+renders pane content as plain text and does not execute pane actions. A dedicated inline editor is not implemented. Instead, Edit selected note loads the body into
+the ACP composer for user editing, and Replace/Append selected note persists the click-scoped
+composer snapshot while preserving note metadata. A dedicated in-pane input field is not in the
+current AoE pane block vocabulary.
 
 ## Obsidian compatibility boundary
 
