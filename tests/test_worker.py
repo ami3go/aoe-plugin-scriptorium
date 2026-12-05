@@ -983,3 +983,24 @@ def test_first_sync_after_attachment_import_includes_asset(tmp_path: Path) -> No
     assert result["status"] == "synced", result
     assert remote_bytes(remote, f"notes/{asset_path}") == content
     assert git(project, "status", "--short") == ""
+
+
+def test_first_status_change_publishes_pane_on_hosts_without_lifecycle_events(
+    project: Path,
+) -> None:
+    worker._PANE_PUBLISHED.clear()
+    host = FakeHost(project)
+    note = {
+        "jsonrpc": "2.0",
+        "method": "session.status.changed",
+        "params": {"session_id": "session-1", "status": "Running"},
+    }
+    assert worker.process_request(note, host) is None
+    published = [
+        params["slot"] for method, params in host.calls if method == "ui.state.set"
+    ]
+    assert "pane" in published
+
+    calls_after_first = len(host.calls)
+    assert worker.process_request(note, host) is None
+    assert len(host.calls) == calls_after_first  # later transitions do not republish
