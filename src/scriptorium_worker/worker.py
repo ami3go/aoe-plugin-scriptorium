@@ -149,6 +149,28 @@ def _require_host(host_rpc: HostRpc | Any | None) -> Any:
     return host_rpc
 
 
+def _selected_note_for_action(
+    vault: Vault,
+    session_id: Any,
+    params: dict[str, Any],
+) -> tuple[str, Note]:
+    with _SELECTED_NOTE_LOCK:
+        path = _SELECTED_NOTE_PATHS.get(session_id) if isinstance(session_id, str) else None
+    if not path:
+        raise RpcFault(-32004, "Select a note in the Scriptorium pane first")
+    expected_path = params.get("path")
+    expected_note_id = params.get("note_id")
+    if expected_path is not None and expected_path != path:
+        raise RpcFault(-32009, "The selected note changed; refresh the pane before saving")
+    try:
+        note = vault.read_note(path)
+    except VaultError as exc:
+        raise RpcFault(-32004, "The selected note is no longer available") from exc
+    if expected_note_id is not None and expected_note_id != note.id:
+        raise RpcFault(-32009, "The selected note changed; refresh the pane before saving")
+    return path, note
+
+
 def _session_and_vault(host_rpc: Any, session_id: Any) -> tuple[dict[str, Any], Vault]:
     if not isinstance(session_id, str) or not session_id.strip():
         raise RpcFault(-32602, "A session_id is required")
@@ -298,6 +320,11 @@ def _push_composer_capture(
                     else "Select a note before importing an attachment."
                 ),
                 "disabled": selected_note is None,
+                **(
+                    {"params": {"path": selected_path, "note_id": selected_note.id}}
+                    if selected_note is not None and selected_path is not None
+                    else {}
+                ),
             },
         ),
         (
@@ -313,6 +340,11 @@ def _push_composer_capture(
                     else "Select a note no larger than 16 KiB to edit it in the composer."
                 ),
                 "disabled": not edit_allowed,
+                **(
+                    {"params": {"path": selected_path, "note_id": selected_note.id}}
+                    if selected_note is not None and selected_path is not None
+                    else {}
+                ),
                 **(
                     {
                         "draft_operation": {
@@ -334,6 +366,11 @@ def _push_composer_capture(
                 "icon": "save",
                 "tooltip": "Replace the selected note body with the current composer draft.",
                 "disabled": selected_note is None,
+                **(
+                    {"params": {"path": selected_path, "note_id": selected_note.id}}
+                    if selected_note is not None and selected_path is not None
+                    else {}
+                ),
             },
         ),
         (
@@ -344,6 +381,11 @@ def _push_composer_capture(
                 "icon": "file-plus",
                 "tooltip": "Append the current composer draft to the selected note.",
                 "disabled": selected_note is None,
+                **(
+                    {"params": {"path": selected_path, "note_id": selected_note.id}}
+                    if selected_note is not None and selected_path is not None
+                    else {}
+                ),
             },
         ),
     ]
@@ -442,14 +484,7 @@ def _import_asset(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
         raise RpcFault(-32602, "Attachment path is too long")
     session, vault = _session_and_vault(host_rpc, session_id)
     try:
-        with _SELECTED_NOTE_LOCK:
-            note_path = _SELECTED_NOTE_PATHS.get(session_id) if isinstance(session_id, str) else None
-        if not note_path:
-            raise RpcFault(-32004, "Select a note in the Scriptorium pane first")
-        try:
-            note = vault.read_note(note_path)
-        except VaultError as exc:
-            raise RpcFault(-32004, "The selected note is no longer available") from exc
+        note_path, note = _selected_note_for_action(vault, session_id, params)
 
         filename, content = _read_project_asset(Path(session["project_path"]), relative_path)
         suffix = PurePosixPath(filename).suffix.casefold()
@@ -540,17 +575,10 @@ def _update_selected_note(
     append: bool,
 ) -> dict[str, Any]:
     session_id = params.get("session_id")
-    with _SELECTED_NOTE_LOCK:
-        path = _SELECTED_NOTE_PATHS.get(session_id) if isinstance(session_id, str) else None
-    if not path:
-        raise RpcFault(-32004, "Select a note in the Scriptorium pane first")
     text = _composer_text(params, allow_empty=not append)
     session, vault = _session_and_vault(host_rpc, session_id)
     try:
-        try:
-            note = vault.read_note(path)
-        except VaultError as exc:
-            raise RpcFault(-32004, "The selected note is no longer available") from exc
+        path, note = _selected_note_for_action(vault, session_id, params)
         if append:
             separator = (
                 ""
