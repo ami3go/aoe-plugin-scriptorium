@@ -669,7 +669,7 @@ def test_composer_actions_are_published_and_edit_selected_note(project: Path) ->
     prepare_request = {
         "jsonrpc": "2.0",
         "method": worker.EDIT_COMPOSER_METHOD,
-        "params": {"session_id": "session-1"},
+        "params": {"session_id": "session-1", "path": path, "note_id": original_id},
     }
     calls_before_edit = len(host.calls)
     assert worker.process_request(prepare_request, host) is None
@@ -685,6 +685,8 @@ def test_composer_actions_are_published_and_edit_selected_note(project: Path) ->
         "method": worker.REPLACE_NOTE_METHOD,
         "params": {
             "session_id": "session-1",
+            "path": path,
+            "note_id": original_id,
             "composer": {"text": "Edited body\n"},
         },
     }
@@ -697,6 +699,8 @@ def test_composer_actions_are_published_and_edit_selected_note(project: Path) ->
         "method": worker.APPEND_NOTE_METHOD,
         "params": {
             "session_id": "session-1",
+            "path": path,
+            "note_id": original_id,
             "composer": {"text": "Appended paragraph"},
         },
     }
