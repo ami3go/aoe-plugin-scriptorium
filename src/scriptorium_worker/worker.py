@@ -655,7 +655,15 @@ def _save_reply(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(session_id, str) or not session_id:
         raise RpcFault(-32602, "A session_id is required")
 
-    turn = host_rpc.call("sessions.last_turn.get", {"session_id": session_id})
+    try:
+        turn = host_rpc.call("sessions.last_turn.get", {"session_id": session_id})
+    except RpcFault as exc:
+        # Reading transcripts needs session.transcript.read (plugin API 32+), which
+        # this manifest does not request so that stable AoE hosts can load it.
+        raise RpcFault(
+            -32004,
+            "Save Agent Reply is not available on this AoE version",
+        ) from exc
     if not isinstance(turn, dict):
         raise RpcFault(-32603, "AoE returned an invalid transcript response")
     turn_id = turn.get("turn_id")

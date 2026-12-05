@@ -13,7 +13,7 @@ Status definitions:
 | Vault persistence and path security | Implemented | Yes | Pending | Review on supported host OSes |
 | Inbox capture | Implemented | Yes | Pending | AoE interactive smoke test |
 | Daily Scroll | Implemented | Yes | Pending | AoE timezone and concurrency smoke test |
-| Save Agent Reply | Implemented for structured-agent last-turn API | Yes | Pending | Verify on live structured sessions |
+| Save Agent Reply | Disabled: needs API 32 `session.transcript.read`; reports unavailable on API 18 | Yes | N/A | Restore behind a separate API-32 build if wanted |
 | Session/worktree/file context links | Partially implemented: persisted, deduplicated, displayed; session links use AoE's focus-session route and project-file stale status is shown | Yes | Pending | No documented file-viewer deep link in the pane API |
 | Markdown frontmatter preservation | Implemented: unknown fields and task checkboxes round-trip | Yes | Pending | Live AoE Markdown renderer verification |
 | Tags and wikilink index | Implemented: tag filters, composer-driven free-text search, resolved wikilink navigation | Yes | Pending | Live host verification; a dedicated in-pane search field is outside the current block API |

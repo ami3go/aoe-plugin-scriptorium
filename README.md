@@ -14,7 +14,7 @@ The Markdown vault, durable capture workflows, note-to-session/worktree/file con
 - **Ink to Inbox** — the `composer-action` button captures the current ACP composer draft only when clicked and saves it as a new note under `inbox/`.
 - **Append to Daily** — a separate composer action appends the click-scoped draft under a local-time heading in today's Daily Scroll.
 - **Replace selected note / Append to selected note** — composer actions are enabled only while a note is selected in the pane; they replace or append the click-scoped draft while preserving note frontmatter and identity. The user supplies the replacement text in the composer; Scriptorium does not prefill or read the composer until the action is clicked.
-- **Save Agent Reply** — reads the latest cleanly completed structured-agent turn through AoE's `sessions.last_turn.get` API and saves it under `scrolls/`. Repeated saves of the same turn are idempotent. Terminal sessions do not expose structured turns and are not supported by this command.
+- **Save Agent Reply** — reads the latest cleanly completed structured-agent turn through AoE's `sessions.last_turn.get` API and saves it under `scrolls/`. Repeated saves of the same turn are idempotent. Terminal sessions do not expose structured turns and are not supported by this command. **Not available with the current manifest:** reading a turn needs `session.transcript.read`, which requires plugin API 32, and the manifest targets API 18 so stable hosts can load it. The command returns "not available on this AoE version".
 - **Vault security** — paths are relative to the selected session project/worktree; traversal and symlink escapes are rejected, and file operations are descriptor-anchored and atomic.
 
 ## Remaining MVP work
@@ -34,7 +34,7 @@ The Markdown vault, durable capture workflows, note-to-session/worktree/file con
 | Plugin id | `dev.ami3go.scriptorium` |
 | Display name | Scriptorium |
 | Manifest | [aoe-plugin.toml](aoe-plugin.toml) |
-| API version | 33 (`aoe_version >=1.26.0, <2.0.0`) |
+| API version | 18 (`aoe_version >=1.21.0, <2.0.0`) |
 
 ## Install (when released)
 
@@ -45,7 +45,7 @@ Local development:
 
     aoe plugin install /path/to/aoe-plugin-scriptorium
 
-Requires AoE 1.26.0 or later (plugin API 33) and a Python 3.10+ with the `venv` module (on Debian/Ubuntu: `apt install python3-venv`). Older hosts reject the manifest.
+Requires AoE 1.21.0 or later (plugin API 18) and a Python 3.10+ with the `venv` module (on Debian/Ubuntu: `apt install python3-venv`).
 
 ## Vault layout
 
@@ -92,14 +92,13 @@ The manifest requests:
 
 - `fs.read` and `fs.write` for project-local Markdown storage.
 - `session.read` to resolve the active session's project/worktree path and attach the capture action to new/restored sessions.
-- `session.transcript.read` to read the latest completed structured-agent turn when Save Agent Reply is explicitly invoked.
 - `composer.read` to read a click-scoped ACP composer snapshot only when the user presses Ink, Search notes, Replace selected note, or Append to selected note.
 - `composer.write` to load a selected note into the ACP composer only when the user explicitly presses Edit selected note; the host applies a bounded, idempotent `set-text` operation.
 - `net` for Git fetch/push to the configured upstream. Git is invoked with argument arrays; no shell command string is evaluated.
 
-**Grant scope matters:** AoE's filesystem grants are process-wide, not restricted to the configured vault directory. Scriptorium's path validation and vault engine confine its own file operations to the selected project vault, but the manifest grant itself is broader. Similarly, `session.read` and `session.transcript.read` are host-level capabilities with wider reach than the one active session the commands normally use.
+**Grant scope matters:** AoE's filesystem grants are process-wide, not restricted to the configured vault directory. Scriptorium's path validation and vault engine confine its own file operations to the selected project vault, but the manifest grant itself is broader. Similarly, `session.read` is a host-level capability with wider reach than the one active session the commands normally use.
 
-The worker does not poll or continuously read composer contents. Transcript access is used only by Save Agent Reply. The vault storage engine remains independent of Git; a separate Git sync module invokes the Git executable only when Sync Now or conflict resolution is explicitly requested. It uses a private index and never stages through the user's real index. After a successful sync, it may refresh the local branch/index/worktree with reset --hard, but only after the dirty-worktree guard proves there are no unrelated or staged user changes.
+The worker does not poll or continuously read composer contents. The manifest does not request transcript access. The vault storage engine remains independent of Git; a separate Git sync module invokes the Git executable only when Sync Now or conflict resolution is explicitly requested. It uses a private index and never stages through the user's real index. After a successful sync, it may refresh the local branch/index/worktree with reset --hard, but only after the dirty-worktree guard proves there are no unrelated or staged user changes.
 
 ## Development
 
@@ -151,7 +150,7 @@ The CI workflow also builds wheel/sdist artifacts, performs an isolated wheel im
 
 ## Release verification status
 
-The manifest targets AoE API 33 and requires AoE >=1.26.0. API 33 is available in the 1.26.1 nightly line and later API-33-capable builds; a stable 1.26.0 host without API 33 will reject the manifest. The actual live host install remains unverified.
+The manifest targets AoE API 18 and requires AoE >=1.21.0, so it loads on stable hosts (1.21.0 supports API 1-18; stable 1.26.0 supports 1-25). Install, pane and composer actions were verified on a real 1.21.0 host and on the 1.26.1 nightly (API 35). Interactive UI checks in the web dashboard and TUI remain outstanding.
 
 Automated tests and packaging checks do not prove compatibility with a running AoE daemon.
 See docs/feature-coverage.md for the implementation/test matrix. Before release, run the checklist in docs/release-checklist.md on each supported host surface.

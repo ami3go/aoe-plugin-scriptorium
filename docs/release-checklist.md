@@ -18,7 +18,7 @@ a live AoE daemon or interactive UI test.
 
 ## Install commands
 
-Run these commands from a machine with an API-33-capable AoE build (the 1.26.1 nightly line or later). Replace the local path with the checkout directory.
+Run these commands from a machine with AoE 1.21.0 or later (plugin API 18+; verified on 1.21.0 and the 1.26.1 nightly). Replace the local path with the checkout directory.
 
 ```bash
 aoe plugin install /absolute/path/to/aoe-plugin-scriptorium
@@ -27,7 +27,7 @@ aoe plugin info dev.ami3go.scriptorium
 aoe plugin logs dev.ami3go.scriptorium
 ```
 
-The plugin build runs `python3 -m venv`, so the host needs the `venv` module (Debian/Ubuntu: `apt install python3-venv`). AoE 1.21.0 supports plugin API 1–18 and rejects this manifest; `aoe plugin install` takes a local directory directly, with no `--dev` flag.
+The plugin build runs `python3 -m venv`, so the host needs the `venv` module (Debian/Ubuntu: `apt install python3-venv`). `aoe plugin install` takes a local directory directly, with no `--dev` flag.
 
 Approve only the capabilities listed in `aoe-plugin.toml`. Do not use `--yes` for the first install; review the requested grants interactively. To remove the development install after testing:
 

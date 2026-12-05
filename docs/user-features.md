@@ -20,11 +20,11 @@ This document describes Scriptorium in terms of user-visible capabilities. It is
 | Ink to Inbox | Capture the current ACP composer draft into a new Markdown note in `inbox/` by explicitly clicking the Scriptorium composer action. | Implemented | Pass | Pending |
 | Append to Daily | Append the click-scoped composer draft to today's Daily Scroll under a local-time heading. | Implemented | Pass | Pending |
 | Daily Scroll | Create or open `daily/YYYY-MM-DD.md` in the active session's project vault without overwriting existing content. | Implemented | Pass | Pending |
-| Save Agent Reply | Save the latest completed structured-agent turn as a note under `scrolls/`. Repeated saves of the same turn are idempotent. | Implemented for structured-agent sessions | Pass | Pending |
+| Save Agent Reply | Save the latest completed structured-agent turn as a note under `scrolls/`. Repeated saves of the same turn are idempotent. | Not available on API 18 hosts (needs API 32) | Pass | N/A |
 | Replace selected note | Edit text in the host composer and explicitly replace the selected note body while retaining its identity and frontmatter. | Implemented | Pass | Pending |
 | Append to selected note | Append the click-scoped composer draft to the selected note. | Implemented | Pass | Pending |
 
-**Important behavior:** composer content is read only when the corresponding action is clicked. Scriptorium does not continuously poll or monitor the composer. Save Agent Reply is limited to completed structured-agent turns; terminal sessions do not expose the structured-turn API used by this feature.
+**Important behavior:** composer content is read only when the corresponding action is clicked. Scriptorium does not continuously poll or monitor the composer. Save Agent Reply is limited to completed structured-agent turns; terminal sessions do not expose the structured-turn API used by this feature. It also needs plugin API 32, which this manifest does not target, so it currently reports itself unavailable.
 
 ## 2. Browse and work with the vault
 
@@ -80,7 +80,7 @@ Synchronization is explicit: it runs when the user selects Sync Now or completes
 ## 6. Privacy and permissions
 
 - Composer data is accessed only in response to the relevant user action; it is not continuously polled.
-- Agent transcript access is used only when Save Agent Reply is explicitly invoked.
+- No transcript capability is requested.
 - Git synchronization is user-triggered.
 - Vault path checks constrain Scriptorium's own file operations to the selected project vault.
 - AoE filesystem grants are process-wide rather than intrinsically restricted to that vault. The manifest grant is therefore broader than the plugin's own path policy.
@@ -90,7 +90,7 @@ Review the requested capabilities during development installation. Do not treat 
 
 ## 7. Compatibility and release status
 
-The manifest targets AoE API 33 and requires AoE `>=1.26.0, <2.0.0`. API 33 is available in the 1.26.1 nightly line and later API-33-capable builds; a stable 1.26.0 host without API 33 will reject the manifest.
+The manifest targets AoE API 18 and requires AoE `>=1.21.0, <2.0.0`, so it loads on stable hosts.
 
 Automated tests and packaging checks are present, but a live AoE daemon installation and interactive smoke test have not been recorded. Therefore:
 
