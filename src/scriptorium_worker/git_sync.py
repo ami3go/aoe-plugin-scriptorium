@@ -296,7 +296,7 @@ def _validate_sync_tree(repo: Path, vault_rel: str, commit: str) -> str | None:
             mode, object_type, oid = fields[:3]
             path = path_bytes.decode("utf-8", "surrogateescape")
         except ValueError as exc:
-            detail = f"len={len(record)} tabs={record.count(bytes([9]))} head={record[:48].hex()}"
+            detail = f"len={len(record)} head={record[:64]!r}"
             return f"The upstream vault tree contains an unsupported Git entry ({detail}): {exc}"
         except UnicodeDecodeError:
             return "The upstream vault tree contains an invalid path encoding."
