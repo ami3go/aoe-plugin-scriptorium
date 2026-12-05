@@ -6,7 +6,7 @@
 
 ## Status
 
-The Markdown vault, durable capture workflows, initial context linking, Git synchronization, and navigable note pane are implemented and covered by automated tests. The pane supports note preview, tags, wikilinks, conflict resolution, composer-based editing, and composer-driven search. The Edit selected note action loads the selected Markdown body into the host composer; the user edits there and explicitly saves with Replace selected note. Attachment import/rendering and live AoE host verification remain outstanding.
+The Markdown vault, durable capture workflows, initial context linking, Git synchronization, and navigable note pane are implemented and covered by automated tests. The pane supports note preview, tags, wikilinks, conflict resolution, composer-based editing, and composer-driven search. The Edit selected note action loads the selected Markdown body into the host composer; the user edits there and explicitly saves with Replace selected note. Secure attachment import is implemented for common file types up to 10 MiB; live AoE host verification and inline image rendering in the AoE pane remain outstanding.
 
 ## Implemented workflows
 
@@ -22,7 +22,8 @@ The Markdown vault, durable capture workflows, initial context linking, Git sync
 - The right-side pane browses Inbox, Daily Scrolls, notes and agent replies; selecting a row opens a preview, with tag filters, wikilink navigation, Sync Now, and conflict actions. Composer actions load the selected note into the host composer for editing, then replace or append the edited text through the vault engine. A Search notes composer action runs free-text queries against the vault. A dedicated in-pane text field is not available in the current pane block vocabulary.
 - Note-to-session/worktree/file context linking stores additive frontmatter metadata, displays links in the pane, and marks missing/out-of-root project files as stale. Direct session/file navigation is not exposed by the current AoE plugin host API.
 - Git sync uses a per-repository file lock and isolated index; it commits only vault Markdown, queues offline commits, blocks when unrelated user changes could be overwritten, and refreshes the local branch only after safety checks. Conflicting note versions are preserved and require an explicit local/remote choice.
-- Attachment import and embedded-image rendering remain planned. The read-only Markdown index supports frontmatter tags, inline tags, wikilink extraction/resolution, and safe relative assets/ link validation.
+- **Import attachment** — enter a project-relative file path in the composer and click the action while a note is selected. The worker copies the regular, single-link file into `assets/`, adds a portable Markdown link (or image embed), and rejects traversal, symlinks, unsupported extensions, and files over 10 MiB. Supported extensions: PNG/JPG/JPEG/GIF/WebP/PDF/TXT/CSV/JSON/LOG/MD/ZIP. The AoE pane renderer intentionally does not load embedded images; Obsidian renders imported image embeds from the vault.
+- The read-only Markdown index supports frontmatter tags, inline tags, wikilink extraction/resolution, and safe relative assets/ link validation.
 - End-to-end testing against a live AoE daemon and release packaging.
 
 ## Plugin identity
