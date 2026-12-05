@@ -207,3 +207,14 @@ def test_write_rejects_parent_directory_symlink_swap_race(
             instance.write_text("notes/escape.md", "must not escape")
         assert swapped
         assert not (outside / "escape.md").exists()
+
+
+
+def test_binary_vault_operations_create_read_and_replace(tmp_path: Path) -> None:
+    with Vault(tmp_path / "vault") as vault:
+        vault.create_bytes("assets/image.png", b"\x89PNG\x00first")
+        assert vault.read_bytes("assets/image.png") == b"\x89PNG\x00first"
+        vault.write_bytes("assets/image.png", b"\x89PNG\x00second")
+        assert vault.read_bytes("assets/image.png") == b"\x89PNG\x00second"
+        with pytest.raises(VaultConflict):
+            vault.create_bytes("assets/image.png", b"do not replace")
