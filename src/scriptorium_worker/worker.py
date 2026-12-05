@@ -509,6 +509,13 @@ def _prepare_note_edit(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
             raise RpcFault(-32004, "The selected note is no longer available") from exc
         if len(note.body.encode("utf-8")) > 16 * 1024:
             raise RpcFault(-32009, "The selected note exceeds the host composer edit limit")
+        _push_vault_pane(
+            host_rpc,
+            session_id,
+            vault,
+            selected_path=path,
+            project_root=Path(session["project_path"]),
+        )
         return {"ok": True, "action": "prepare_note_edit", "path": path}
     finally:
         vault.close()
