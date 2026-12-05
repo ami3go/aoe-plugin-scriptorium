@@ -795,6 +795,11 @@ def test_import_asset_copies_binary_and_links_selected_note(project: Path) -> No
         note = vault.read_note(path)
     assert f"![diagram]({asset_path})" in note.body
 
+    duplicate = worker.process_request(import_request, host)
+    assert duplicate["result"]["duplicate_link"] is True
+    with Vault(project / "notes") as vault:
+        assert vault.read_note(path).body.count(f"![diagram]({asset_path})") == 1
+
 
 def test_import_asset_rejects_traversal_and_symlink_sources(project: Path) -> None:
     host = FakeHost(project)
