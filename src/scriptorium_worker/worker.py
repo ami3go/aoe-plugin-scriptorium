@@ -33,6 +33,7 @@ RESOLVE_CONFLICT_ACTION_METHOD = "scriptorium.resolve_conflict"
 REPLACE_NOTE_METHOD = "scriptorium.replace_note"
 APPEND_NOTE_METHOD = "scriptorium.append_note"
 SEARCH_COMPOSER_METHOD = "scriptorium.search_from_composer"
+EDIT_COMPOSER_METHOD = "scriptorium.prepare_note_edit"
 PANE_ID = "scriptorium_pane"
 _SELECTED_NOTE_PATHS: dict[str, str] = {}
 _SELECTED_NOTE_LOCK = threading.Lock()
@@ -228,7 +229,25 @@ def _push_composer_capture(
     session_id: str,
     *,
     selected_note: Note | None = None,
+    selected_path: str | None = None,
 ) -> None:
+    edit_text = selected_note.body if selected_note is not None else ""
+    edit_allowed = (
+        selected_note is not None
+        and selected_path is not None
+        and len(edit_text.encode("utf-8")) <= 16 * 1024
+    )
+    edit_operation_id = (
+        "scriptorium-edit-"
+        + hashlib.sha256(
+            (
+                f"{selected_path}\\0{selected_note.id}\\0"
+                f"{selected_note.metadata.get('updated', '')}\\0{edit_text}"
+            ).encode("utf-8")
+        ).hexdigest()[:24]
+        if edit_allowed and selected_note is not None and selected_path is not None
+        else None
+    )
     actions = [
         (
             "scriptorium_capture",
@@ -255,6 +274,32 @@ def _push_composer_capture(
                 "method": SEARCH_COMPOSER_METHOD,
                 "icon": "search",
                 "tooltip": "Search the vault using the current composer text.",
+            },
+        ),
+        (
+            "scriptorium_edit_note",
+            {
+                "label": "Edit selected note",
+                "method": EDIT_COMPOSER_METHOD,
+                "icon": "edit-3",
+                "tooltip": (
+                    "Load the selected note into the composer. Edit it there, "
+                    "then choose Replace selected note to save."
+                    if edit_allowed
+                    else "Select a note no larger than 16 KiB to edit it in the composer."
+                ),
+                "disabled": not edit_allowed,
+                **(
+                    {
+                        "draft_operation": {
+                            "kind": "set-text",
+                            "id": edit_operation_id,
+                            "text": edit_text,
+                        }
+                    }
+                    if edit_allowed
+                    else {}
+                ),
             },
         ),
         (
@@ -293,6 +338,25 @@ def _push_composer_capture(
             host_rpc.stderr.write(
                 f"Scriptorium could not publish composer action {action_id}\n"
             )
+
+
+def _prepare_note_edit(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
+    session_id = params.get("session_id")
+    with _SELECTED_NOTE_LOCK:
+        path = _SELECTED_NOTE_PATHS.get(session_id) if isinstance(session_id, str) else None
+    if not path:
+        raise RpcFault(-32004, "Select a note in the Scriptorium pane first")
+    _, vault = _session_and_vault(host_rpc, session_id)
+    try:
+        try:
+            note = vault.read_note(path)
+        except VaultError as exc:
+            raise RpcFault(-32004, "The selected note is no longer available") from exc
+        if len(note.body.encode("utf-8")) > 16 * 1024:
+            raise RpcFault(-32009, "The selected note exceeds the host composer edit limit")
+        return {"ok": True, "action": "prepare_note_edit", "path": path}
+    finally:
+        vault.close()
 
 
 def _composer_text(params: dict[str, Any], *, allow_empty: bool) -> str:
@@ -908,7 +972,10 @@ def _push_vault_pane(
 
 
     _push_composer_capture(
-        host_rpc, session_id, selected_note=selected_note_for_actions
+        host_rpc,
+        session_id,
+        selected_note=selected_note_for_actions,
+        selected_path=selected_path,
     )
 
 
@@ -1184,6 +1251,7 @@ def process_request(
         REPLACE_NOTE_METHOD,
         APPEND_NOTE_METHOD,
         SEARCH_COMPOSER_METHOD,
+        EDIT_COMPOSER_METHOD,
         SYNC_ACTION_METHOD,
         RESOLVE_CONFLICT_ACTION_METHOD,
     }:
@@ -1208,6 +1276,8 @@ def process_request(
                 )
             elif method == SEARCH_COMPOSER_METHOD:
                 result = _search_from_composer(_require_host(host_rpc), params)
+            elif method == EDIT_COMPOSER_METHOD:
+                result = _prepare_note_edit(_require_host(host_rpc), params)
             else:
                 result = _resolve_note_conflict(_require_host(host_rpc), params)
         except RpcFault as fault:
