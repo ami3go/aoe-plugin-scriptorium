@@ -1,4 +1,4 @@
-"""Conservative, serialized Git synchronization for Scriptorium Markdown vaults.
+"""Conservative, serialized Git synchronization for Scriptorium Markdown vaults and assets.
 
 All commits are built with a private index. The user's real index and worktree are
 never reset, checked out, or staged by this module. Divergent note edits are
@@ -26,6 +26,8 @@ from .vault import Vault, VaultNotFound
 _TIMEOUT = 30
 _BRANCH_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
 _CONFLICT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_SYNC_ASSET_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".txt", ".csv", ".json", ".log", ".md", ".zip"}
+_SYNC_ASSET_MAX_BYTES = 10 * 1024 * 1024
 
 
 class GitSyncError(Exception):
@@ -147,6 +149,16 @@ def _path_is_in_vault(path: str, vault_rel: str) -> bool:
     return path == vault_rel or path.startswith(vault_rel + "/")
 
 
+def _is_syncable_relative(relative_path: str) -> bool:
+    normalized = relative_path.replace("\\", "/")
+    if normalized.casefold().endswith(".md"):
+        return True
+    if not normalized.startswith("assets/"):
+        return False
+    suffix = PurePosixPath(normalized).suffix.casefold()
+    return suffix in _SYNC_ASSET_EXTENSIONS
+
+
 def _nul_paths(result: subprocess.CompletedProcess[bytes]) -> set[str]:
     return {
         item.decode("utf-8", "surrogateescape")
@@ -173,29 +185,29 @@ def _working_tree_guard(repo: Path, vault: Path, vault_rel: str) -> str | None:
             "Commit or stash them before syncing."
         )
 
-    safe_notes = {f"{vault_rel}/{path}" for path in _note_files(vault)}
+    safe_files = {f"{vault_rel}/{path}" for path in _note_files(vault)}
     unsupported_changes = [
         path
         for path in changed
         if _path_is_in_vault(path, vault_rel)
         and (
-            not path.casefold().endswith(".md")
-            or (path not in safe_notes and (repo / path).exists())
+            not _is_syncable_relative(path[len(vault_rel) + 1 :])
+            or (path not in safe_files and (repo / path).exists())
         )
     ]
     if unsupported_changes:
         return (
-            "Modified non-Markdown, symlinked, or hard-linked files exist inside the vault. "
-            "Only regular single-link Markdown files can be synchronized."
+            "Unsupported, oversized, symlinked, or hard-linked files exist inside the vault. "
+            "Only regular single-link Markdown notes and allowlisted assets up to 10 MiB can be synchronized."
         )
     untracked = _nul_paths(
         _git(repo, ["ls-files", "--others", "--exclude-standard", "-z"])
     )
-    unsafe_untracked = sorted(path for path in untracked if path not in safe_notes)
+    unsafe_untracked = sorted(path for path in untracked if path not in safe_files)
     if unsafe_untracked:
         return (
             "Untracked or unsupported files are present. Only regular single-link "
-            "Markdown files inside the vault can be synchronized."
+            "Markdown notes and allowlisted assets inside the vault can be synchronized."
         )
 
     ignored = _nul_paths(
@@ -334,6 +346,7 @@ def _update_pending(repo: Path, ref: str, commit: str | None) -> None:
 
 
 def _note_files(vault: Path) -> list[str]:
+    """List safe Markdown notes and bounded allowlisted assets for Git sync."""
     found: list[str] = []
 
     def walk(directory: Path, prefix: str) -> None:
@@ -347,12 +360,24 @@ def _note_files(vault: Path) -> list[str]:
             relative = f"{prefix}/{entry.name}" if prefix else entry.name
             if entry.is_dir(follow_symlinks=False):
                 walk(Path(entry.path), relative)
+                continue
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            try:
+                info = entry.stat(follow_symlinks=False)
+            except OSError as exc:
+                raise GitSyncError("Vault file changed during enumeration") from exc
+            if info.st_nlink != 1:
+                continue
+            if entry.name.casefold().endswith(".md"):
+                found.append(relative)
             elif (
-                entry.is_file(follow_symlinks=False)
-                and entry.name.casefold().endswith(".md")
-                and entry.stat(follow_symlinks=False).st_nlink == 1
+                relative.startswith("assets/")
+                and _is_syncable_relative(relative)
+                and info.st_size <= _SYNC_ASSET_MAX_BYTES
             ):
                 found.append(relative)
+
     walk(vault, "")
     return found
 
@@ -421,7 +446,7 @@ def _snapshot_commit(
             if path not in staged:
                 _git(repo, ["add", "--", f":(literal){path}"], env=index_env)
         for old_path in sorted(tracked - current_repo_paths - staged):
-            if old_path.startswith(prefix) and old_path.casefold().endswith(".md"):
+            if old_path.startswith(prefix) and _is_syncable_relative(old_path[len(prefix) :]):
                 _git(
                     repo,
                     ["rm", "--cached", "-f", "--ignore-unmatch", "--", f":(literal){old_path}"],
@@ -540,25 +565,35 @@ def _save_conflict(
     prefix = vault_rel + "/"
     entries: list[dict[str, Any]] = []
     for path in conflict_paths:
-        if not path.startswith(prefix) or not path.casefold().endswith(".md"):
+        if not path.startswith(prefix):
             continue
-        versions = {
-            "base": _show(repo, base, path),
-            "local": _show(repo, local_commit, path),
-            "remote": _show(repo, remote_commit, path),
-        }
-        entries.append(
-            {
-                "path": path[len(prefix):],
-                **{
-                    key: base64.b64encode(value).decode("ascii") if value is not None else None
-                    for key, value in versions.items()
-                },
-                "resolved": False,
+        relative = path[len(prefix) :]
+        if not _is_syncable_relative(relative):
+            continue
+        if relative.casefold().endswith(".md"):
+            versions = {
+                "base": _show(repo, base, path),
+                "local": _show(repo, local_commit, path),
+                "remote": _show(repo, remote_commit, path),
             }
-        )
+            entries.append(
+                {
+                    "path": relative,
+                    **{
+                        key: base64.b64encode(value).decode("ascii") if value is not None else None
+                        for key, value in versions.items()
+                    },
+                    "resolved": False,
+                }
+            )
+        else:
+            blob_ids: dict[str, str | None] = {}
+            for label, commit in (("base", base), ("local", local_commit), ("remote", remote_commit)):
+                result = _git(repo, ["rev-parse", "--verify", f"{commit}:{path}"], check=False)
+                blob_ids[f"{label}_blob"] = _out(result) if result.returncode == 0 else None
+            entries.append({"path": relative, **blob_ids, "resolved": False})
     if not entries:
-        raise GitSyncError("Git reported a conflict outside the Scriptorium Markdown vault")
+        raise GitSyncError("Git reported a conflict outside the Scriptorium notes/assets vault")
     conflict_id = uuid.uuid4().hex
     record = {
         "conflict_id": conflict_id,
@@ -619,7 +654,7 @@ def _merge_pending(
 
 
 def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
-    """Commit only vault Markdown, fetch/merge/push safely, and refresh a clean worktree."""
+    """Commit safe vault Markdown and assets, fetch/merge/push, and refresh a clean worktree."""
     repo, vault, common = _repo_paths(project_root, vault_root)
     vault_rel = _vault_rel(repo, vault)
     sync_dir = common / "scriptorium-sync"
@@ -860,22 +895,36 @@ def resolve_conflict(
         if entry is None:
             raise GitSyncError("Path is not part of this conflict")
         encoded = entry.get(choice)
+        blob_id = entry.get(f"{choice}_blob")
         target = vault / Path(*Path(relative_path).parts)
         if not target.is_relative_to(vault):
             raise GitSyncError("Conflict path escapes the vault")
         with Vault(vault) as store:
-            if encoded is None:
+            if blob_id is not None:
+                if not isinstance(blob_id, str) or not re.fullmatch(r"[0-9a-f]{40,64}", blob_id):
+                    raise GitSyncError("Conflict asset blob reference is invalid")
+                data = _git(repo, ["cat-file", "blob", blob_id]).stdout
+                if relative_path.casefold().endswith(".md"):
+                    try:
+                        store.write_text(relative_path, data.decode("utf-8"))
+                    except UnicodeDecodeError as exc:
+                        raise GitSyncError("Selected note version is not valid UTF-8") from exc
+                else:
+                    store.write_bytes(relative_path, data)
+            elif encoded is None:
                 try:
                     store.delete_text(relative_path)
                 except VaultNotFound:
                     pass
             else:
                 data = base64.b64decode(encoded, validate=True)
-                try:
-                    text = data.decode("utf-8")
-                except UnicodeDecodeError as exc:
-                    raise GitSyncError("Selected note version is not valid UTF-8") from exc
-                store.write_text(relative_path, text)
+                if relative_path.casefold().endswith(".md"):
+                    try:
+                        store.write_text(relative_path, data.decode("utf-8"))
+                    except UnicodeDecodeError as exc:
+                        raise GitSyncError("Selected note version is not valid UTF-8") from exc
+                else:
+                    store.write_bytes(relative_path, data)
         entry["resolved"] = True
         entry["choice"] = choice
         temporary = record_path.with_suffix(".tmp")
