@@ -43,7 +43,9 @@ The Markdown vault, durable capture workflows, note-to-session/worktree/file con
 
 Local development:
 
-    aoe plugin install --dev /path/to/aoe-plugin-scriptorium
+    aoe plugin install /path/to/aoe-plugin-scriptorium
+
+Requires AoE 1.26.0 or later (plugin API 33) and a Python 3.10+ with the `venv` module (on Debian/Ubuntu: `apt install python3-venv`). Older hosts reject the manifest.
 
 ## Vault layout
 
