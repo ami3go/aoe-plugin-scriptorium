@@ -2,9 +2,22 @@ id = "dev.ami3go.scriptorium"
 name = "Scriptorium"
 version = "0.1.0"
 api_version = 33
-aoe_version = ">=1.11.0, <2.0.0"
-description = "Right-side note scriptorium for Agent of Empires: Obsidian-compatible, git-synced Markdown notes per session/project."
-capabilities = ["runtime.worker", "session.read", "filesystem", "notifications"]
+aoe_version = ">=1.26.0, <2.0.0"
+description = "Session-linked Markdown notes for Agent of Empires, with an Obsidian-compatible project vault."
+
+# The worker code confines vault operations to the configured project path.
+# AoE's fs grants are process-wide, not path-scoped.
+# Transcript access is explicit because Save Agent Reply reads the last turn.
+capabilities = [
+  "runtime.worker",
+  "fs.read",
+  "fs.write",
+  "session.read",
+  "session.transcript.read",
+  "composer.read",
+  "composer.write",
+  "net",
+]
 
 [[commands]]
 id = "open"
@@ -14,7 +27,7 @@ description = "Open the Scriptorium side panel."
 [[commands]]
 id = "ink"
 title = "Scriptorium: Ink"
-description = "Quick-capture a note (new scroll or append to daily scroll)."
+description = "Capture text supplied by a Scriptorium pane action."
 
 [[commands]]
 id = "daily_scroll"
@@ -24,7 +37,7 @@ description = "Open or create today's daily scroll."
 [[commands]]
 id = "save_reply"
 title = "Scriptorium: Save Agent Reply"
-description = "Save the latest agent reply as a scroll."
+description = "Save the current session's latest completed agent reply."
 
 [[commands]]
 id = "link_context"
@@ -34,20 +47,61 @@ description = "Create/link a note to the current session, worktree, or file."
 [[commands]]
 id = "sync_now"
 title = "Scriptorium: Sync Now"
-description = "Run the git sync queue (add/commit/pull --rebase/push)."
+description = "Run the Git vault sync queue."
 
-[settings]
-vault_path = { type = "string", default = "notes", description = "Vault directory (relative to repo/worktree root), Obsidian-compatible." }
-auto_commit = { type = "boolean", default = true, description = "Commit and push note changes automatically." }
-pull_interval_seconds = { type = "integer", default = 120, description = "Background git fetch/pull interval." }
-daily_note_format = { type = "string", default = "daily/YYYY-MM-DD.md", description = "Daily scroll path template." }
+[[commands]]
+id = "resolve_conflict"
+title = "Scriptorium: Resolve Note Conflict"
+description = "Choose the local or remote version of a conflicting note."
 
-[[ui.panes]]
+[[settings]]
+key = "vault_path"
+label = "Vault directory"
+description = "Vault directory, relative to the selected project/worktree root."
+type = "string"
+default = "notes"
+per_project = true
+
+[[ui]]
+slot = "pane"
 id = "scriptorium_pane"
-title = "Scriptorium"
-location = "right"
-icon = "scroll"
+
+[[ui]]
+slot = "composer-action"
+id = "scriptorium_capture"
+
+[[ui]]
+slot = "composer-action"
+id = "scriptorium_daily_capture"
+
+[[ui]]
+slot = "composer-action"
+id = "scriptorium_replace_note"
+
+[[ui]]
+slot = "composer-action"
+id = "scriptorium_append_note"
+
+[[ui]]
+slot = "composer-action"
+id = "scriptorium_search_notes"
 
 [runtime]
-command = ".aoe-build/venv/bin/python"
-args = ["-m", "scriptorium_worker"]
+kind = "command"
+command = [".aoe-build/venv/bin/python", "-m", "scriptorium_worker"]
+
+[[runtime.build]]
+command = ["python3", "-m", "venv", ".aoe-build/venv"]
+platforms = ["linux", "macos"]
+
+[[runtime.build]]
+command = [".aoe-build/venv/bin/python", "-m", "pip", "install", "."]
+platforms = ["linux", "macos"]
+
+[[ui]]
+slot = "composer-action"
+id = "scriptorium_edit_note"
+
+[[ui]]
+slot = "composer-action"
+id = "scriptorium_import_asset"
