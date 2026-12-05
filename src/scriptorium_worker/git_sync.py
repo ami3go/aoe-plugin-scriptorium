@@ -1,8 +1,9 @@
 """Conservative, serialized Git synchronization for Scriptorium Markdown vaults and assets.
 
 All commits are built with a private index. The user's real index and worktree are
-never reset, checked out, or staged by this module. Divergent note edits are
-preserved as base64 snapshots and require an explicit local/remote choice.
+never reset, checked out, or staged by this module. Divergent Markdown notes are
+preserved as base64 snapshots; binary asset conflicts retain Git blob references.
+Both require an explicit local/remote choice.
 """
 from __future__ import annotations
 
