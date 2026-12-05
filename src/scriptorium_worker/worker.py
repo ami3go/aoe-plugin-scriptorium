@@ -43,8 +43,8 @@ _SELECTED_NOTE_PATHS: dict[str, str] = {}
 _SELECTED_NOTE_LOCK = threading.Lock()
 MAX_CAPTURE_CHARS = 16_000
 MAX_ASSET_BYTES = 10 * 1024 * 1024
-ASSET_EXTENSIONS = {\".png\", \".jpg\", \".jpeg\", \".gif\", \".webp\", \".pdf\", \".txt\", \".csv\", \".json\", \".log\", \".md\", \".zip\"}
-IMAGE_EXTENSIONS = {\".png\", \".jpg\", \".jpeg\", \".gif\", \".webp\"}
+ASSET_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".txt", ".csv", ".json", ".log", ".md", ".zip"}
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 _MISSING = object()
 
 
