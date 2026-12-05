@@ -269,6 +269,40 @@ def _reset_conflicts_with_ignored_files(repo: Path, commit: str) -> list[str]:
 
 
 
+def _validate_sync_tree(repo: Path, vault_rel: str, commit: str) -> str | None:
+    """Reject unsupported, linked, or oversized entries arriving from a remote tree."""
+    result = _git(
+        repo,
+        ["ls-tree", "-r", "-l", "-z", commit, "--", f":(literal){vault_rel}"],
+    )
+    prefix = vault_rel + "/"
+    for record in result.stdout.split(b"\\0"):
+        if not record:
+            continue
+        try:
+            metadata, path_bytes = record.split(b"\\t", 1)
+            mode, object_type, _oid, size_text = metadata.split()
+            path = path_bytes.decode("utf-8", "surrogateescape")
+            size = int(size_text)
+        except (ValueError, UnicodeDecodeError) as exc:
+            return "The upstream vault tree contains an unsupported Git entry."
+        if not path.startswith(prefix):
+            return "The upstream vault tree contains a path outside the configured vault."
+        relative = path[len(prefix) :]
+        if (
+            mode not in {b"100644", b"100755"}
+            or object_type != b"blob"
+            or not _is_syncable_relative(relative)
+        ):
+            return (
+                "The upstream vault contains an unsupported file type or path. "
+                "Only regular Markdown notes and allowlisted assets are accepted."
+            )
+        if relative.startswith("assets/") and size > _SYNC_ASSET_MAX_BYTES:
+            return "The upstream vault contains an asset larger than the 10 MiB limit."
+    return None
+
+
 def _safe_reset(
     repo: Path,
     vault: Path,
@@ -278,6 +312,9 @@ def _safe_reset(
     guard = _working_tree_guard(repo, vault, vault_rel)
     if guard:
         return guard
+    tree_error = _validate_sync_tree(repo, vault_rel, commit)
+    if tree_error:
+        return tree_error
     collisions = _reset_conflicts_with_ignored_files(repo, commit)
     if collisions:
         return (
@@ -708,6 +745,13 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
 
         try:
             remote_commit = _fetch(repo, remote, merge_ref)
+            remote_tree_error = _validate_sync_tree(repo, vault_rel, remote_commit)
+            if remote_tree_error:
+                return {
+                    "status": "blocked_unsafe_remote",
+                    "pending": bool(pending),
+                    "message": remote_tree_error,
+                }
         except GitSyncError as exc:
             base = _snapshot_base(repo, pending, synced_ref, head)
             commit = _snapshot_commit(repo, vault, vault_rel, base, sync_dir)
@@ -783,6 +827,14 @@ def sync_vault(project_root: Path, vault_root: Path) -> dict[str, Any]:
                 _update_pending(repo, pending_ref, pending)
                 return conflict
             assert merged is not None
+            tree_error = _validate_sync_tree(repo, vault_rel, merged)
+            if tree_error:
+                _update_pending(repo, pending_ref, pending)
+                return {
+                    "status": "blocked_unsafe_remote",
+                    "pending": True,
+                    "message": tree_error,
+                }
             ignored_collisions = _reset_conflicts_with_ignored_files(repo, merged)
             if ignored_collisions:
                 _update_pending(repo, pending_ref, pending)
