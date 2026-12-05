@@ -53,9 +53,9 @@ capabilities before testing.
 - [ ] Select a note, click Edit selected note, edit its composer draft, and save with Replace selected note; verify frontmatter and note identity remain unchanged.
 - [ ] Confirm web Markdown sanitization and TUI plain-text fallback.
 - [ ] Confirm plugin disable/re-enable and update behavior.
-- [ ] Run Sync Now against a disposable remote and verify only vault Markdown is committed.
+- [ ] Run Sync Now against a disposable remote and verify vault Markdown and allowlisted assets are committed, while unsupported files are refused.
 - [ ] Verify offline sync queues locally and retries after connectivity returns.
-- [ ] Verify conflicting local/remote note versions are both preserved and a user choice unblocks sync.
+- [ ] Verify conflicting local/remote note versions and binary asset blobs are both preserved and an explicit user choice unblocks sync.
 - [ ] Verify Git authentication failure leaves a retryable pending commit.
 - [ ] Verify a clean remote-ahead branch fast-forwards the local branch and worktree.
 - [ ] Verify staged changes and non-vault dirty changes block sync without changing the real index or worktree.
