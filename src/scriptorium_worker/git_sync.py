@@ -274,7 +274,7 @@ def _validate_sync_tree(repo: Path, vault_rel: str, commit: str) -> str | None:
     """Reject unsupported, linked, or oversized entries arriving from a remote tree."""
     result = _git(
         repo,
-        ["ls-tree", "-r", "-l", "-z", commit, "--", f":(literal){vault_rel}"],
+        ["ls-tree", "-r", "-z", commit, "--", f":(literal){vault_rel}"],
     )
     prefix = vault_rel + "/"
     for record in result.stdout.split(b"\\0"):
@@ -282,9 +282,8 @@ def _validate_sync_tree(repo: Path, vault_rel: str, commit: str) -> str | None:
             continue
         try:
             metadata, path_bytes = record.split(b"\\t", 1)
-            mode, object_type, _oid, size_text = metadata.split()
+            mode, object_type, oid = metadata.split()
             path = path_bytes.decode("utf-8", "surrogateescape")
-            size = int(size_text)
         except (ValueError, UnicodeDecodeError):
             return "The upstream vault tree contains an unsupported Git entry."
         if not path.startswith(prefix):
@@ -299,8 +298,13 @@ def _validate_sync_tree(repo: Path, vault_rel: str, commit: str) -> str | None:
                 "The upstream vault contains an unsupported file type or path. "
                 "Only regular Markdown notes and allowlisted assets are accepted."
             )
-        if relative.startswith("assets/") and size > _SYNC_ASSET_MAX_BYTES:
-            return "The upstream vault contains an asset larger than the 10 MiB limit."
+        if relative.startswith("assets/"):
+            try:
+                size = int(_out(_git(repo, ["cat-file", "-s", oid.decode("ascii")])))
+            except (GitSyncError, UnicodeDecodeError, ValueError):
+                return "The upstream vault contains an unreadable asset object."
+            if size > _SYNC_ASSET_MAX_BYTES:
+                return "The upstream vault contains an asset larger than the 10 MiB limit."
     return None
 
 
