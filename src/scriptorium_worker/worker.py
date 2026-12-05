@@ -320,11 +320,6 @@ def _push_composer_capture(
                     else "Select a note before importing an attachment."
                 ),
                 "disabled": selected_note is None,
-                **(
-                    {"params": {"path": selected_path, "note_id": selected_note.id}}
-                    if selected_note is not None and selected_path is not None
-                    else {}
-                ),
             },
         ),
         (
@@ -340,11 +335,6 @@ def _push_composer_capture(
                     else "Select a note no larger than 16 KiB to edit it in the composer."
                 ),
                 "disabled": not edit_allowed,
-                **(
-                    {"params": {"path": selected_path, "note_id": selected_note.id}}
-                    if selected_note is not None and selected_path is not None
-                    else {}
-                ),
                 **(
                     {
                         "draft_operation": {
@@ -366,11 +356,6 @@ def _push_composer_capture(
                 "icon": "save",
                 "tooltip": "Replace the selected note body with the current composer draft.",
                 "disabled": selected_note is None,
-                **(
-                    {"params": {"path": selected_path, "note_id": selected_note.id}}
-                    if selected_note is not None and selected_path is not None
-                    else {}
-                ),
             },
         ),
         (
@@ -381,11 +366,6 @@ def _push_composer_capture(
                 "icon": "file-plus",
                 "tooltip": "Append the current composer draft to the selected note.",
                 "disabled": selected_note is None,
-                **(
-                    {"params": {"path": selected_path, "note_id": selected_note.id}}
-                    if selected_note is not None and selected_path is not None
-                    else {}
-                ),
             },
         ),
     ]
