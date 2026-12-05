@@ -710,6 +710,7 @@ def test_note_edit_actions_are_disabled_without_a_selected_note(project: Path) -
     assert composer_actions["scriptorium_replace_note"]["disabled"] is True
     assert composer_actions["scriptorium_append_note"]["disabled"] is True
     assert composer_actions["scriptorium_edit_note"]["disabled"] is True
+    assert composer_actions["scriptorium_import_asset"]["disabled"] is True
 
 
 
