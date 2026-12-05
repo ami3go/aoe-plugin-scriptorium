@@ -917,3 +917,11 @@ def test_stale_composer_action_cannot_update_a_different_selected_note(
     with Vault(project / "notes") as vault:
         assert vault.read_note(first_path).body == "First body"
         assert vault.read_note(second_path).body == "Second body"
+
+def test_manifest_ui_entries_only_use_page_keys_on_page_slots() -> None:
+    # AoE 1.26.1 rejects title/icon/entry/deep_link on any non-page slot.
+    manifest = tomllib.loads((ROOT / "aoe-plugin.toml").read_text(encoding="utf-8"))
+    page_only = {"title", "icon", "entry", "deep_link"}
+    for entry in manifest["ui"]:
+        if entry["slot"] != "page":
+            assert not page_only & entry.keys(), entry["id"]

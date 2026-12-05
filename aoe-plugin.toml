@@ -65,8 +65,6 @@ per_project = true
 [[ui]]
 slot = "pane"
 id = "scriptorium_pane"
-title = "Scriptorium"
-icon = "notebook-pen"
 
 [[ui]]
 slot = "composer-action"
