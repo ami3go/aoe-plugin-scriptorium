@@ -465,13 +465,15 @@ def _import_asset(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
             if suffix in IMAGE_EXTENSIONS
             else f"[{safe_stem}{suffix}]({destination})"
         )
-        separator = (
-            ""
-            if not note.body or note.body.endswith("\n\n")
-            else "\n" if note.body.endswith("\n") else "\n\n"
-        )
-        note.body = f"{note.body}{separator}{link}\n"
-        vault.update_note(note_path, note)
+        already_linked = link in note.body
+        if not already_linked:
+            separator = (
+                ""
+                if not note.body or note.body.endswith("\n\n")
+                else "\n" if note.body.endswith("\n") else "\n\n"
+            )
+            note.body = f"{note.body}{separator}{link}\n"
+            vault.update_note(note_path, note)
         _push_vault_pane(
             host_rpc,
             session_id,
@@ -485,6 +487,7 @@ def _import_asset(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
             "path": destination,
             "note_path": note_path,
             "bytes": len(content),
+            "duplicate_link": already_linked,
         }
     finally:
         vault.close()
