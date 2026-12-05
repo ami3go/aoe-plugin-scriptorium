@@ -4,8 +4,6 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("mcp")
-
 from scriptorium_worker.mcp import create_server, _limit, _text  # noqa: E402
 from scriptorium_worker.vault import Note, Vault  # noqa: E402
 
