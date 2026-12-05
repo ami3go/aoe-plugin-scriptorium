@@ -6,7 +6,7 @@
 
 ## Status
 
-The Markdown vault, durable capture workflows, initial context linking, Git synchronization, and navigable note pane are implemented and covered by automated tests. The pane supports note preview, tags, wikilinks, conflict resolution, and composer-based replace/append actions. A full inline editor, free-text search field, attachment import/rendering, and live AoE host verification remain outstanding.
+The Markdown vault, durable capture workflows, initial context linking, Git synchronization, and navigable note pane are implemented and covered by automated tests. The pane supports note preview, tags, wikilinks, conflict resolution, composer-based editing, and composer-driven search. The Edit selected note action loads the selected Markdown body into the host composer; the user edits there and explicitly saves with Replace selected note. Attachment import/rendering and live AoE host verification remain outstanding.
 
 ## Implemented workflows
 
@@ -19,10 +19,10 @@ The Markdown vault, durable capture workflows, initial context linking, Git sync
 
 ## Remaining MVP work
 
-- The right-side pane browses Inbox, Daily Scrolls, notes and agent replies; selecting a row opens a preview, with tag filters, wikilink navigation, Sync Now, and conflict actions. Composer actions replace or append to the selected note body. A Search notes composer action runs free-text queries against the vault; a full inline editor and in-pane search field remain planned.
+- The right-side pane browses Inbox, Daily Scrolls, notes and agent replies; selecting a row opens a preview, with tag filters, wikilink navigation, Sync Now, and conflict actions. Composer actions load the selected note into the host composer for editing, then replace or append the edited text through the vault engine. A Search notes composer action runs free-text queries against the vault. A dedicated in-pane text field is not available in the current pane block vocabulary.
 - Note-to-session/worktree/file context linking stores additive frontmatter metadata, displays links in the pane, and marks missing/out-of-root project files as stale. Direct session/file navigation is not exposed by the current AoE plugin host API.
 - Git sync uses a per-repository file lock and isolated index; it commits only vault Markdown, queues offline commits, blocks when unrelated user changes could be overwritten, and refreshes the local branch only after safety checks. Conflicting note versions are preserved and require an explicit local/remote choice.
-- Attachment import and a rich Markdown editor/preview remain planned. The read-only Markdown index supports frontmatter tags, inline tags, wikilink extraction/resolution, and safe relative assets/ link validation.
+- Attachment import and embedded-image rendering remain planned. The read-only Markdown index supports frontmatter tags, inline tags, wikilink extraction/resolution, and safe relative assets/ link validation.
 - End-to-end testing against a live AoE daemon and release packaging.
 
 ## Plugin identity
@@ -90,7 +90,8 @@ The manifest requests:
 - `fs.read` and `fs.write` for project-local Markdown storage.
 - `session.read` to resolve the active session's project/worktree path and attach the capture action to new/restored sessions.
 - `session.transcript.read` to read the latest completed structured-agent turn when Save Agent Reply is explicitly invoked.
-- `composer.read` to read a click-scoped ACP composer snapshot only when the user presses Ink, Replace selected note, or Append to selected note.
+- `composer.read` to read a click-scoped ACP composer snapshot only when the user presses Ink, Search notes, Replace selected note, or Append to selected note.
+- `composer.write` to load a selected note into the ACP composer only when the user explicitly presses Edit selected note; the host applies a bounded, idempotent `set-text` operation.
 - `net` for Git fetch/push to the configured upstream. Git is invoked with argument arrays; no shell command string is evaluated.
 
 **Grant scope matters:** AoE's filesystem grants are process-wide, not restricted to the configured vault directory. Scriptorium's path validation and vault engine confine its own file operations to the selected project vault, but the manifest grant itself is broader. Similarly, `session.read` and `session.transcript.read` are host-level capabilities with wider reach than the one active session the commands normally use.
