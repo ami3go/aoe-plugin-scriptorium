@@ -19,8 +19,8 @@ Status definitions:
 | Tags and wikilink index | Implemented: tag filters, composer-driven free-text search, resolved wikilink navigation | Yes | Pending | Live host verification; a dedicated in-pane search field is outside the current block API |
 | Attachment handling | Partially implemented: secure import/copy, deterministic names, portable Markdown links; embedded images render in Obsidian but are intentionally not loaded by AoE pane | Yes | Pending | Live host smoke test; attachment browser and inline image preview are not supported by the pane API |
 | Right-side pane | Partially implemented: Inbox/Daily/Notes browser, sanitized Markdown preview, Today action, tag filters, composer search/edit, attachment import, wikilink navigation, sync/conflict actions | Yes | Pending | Live host verification; dedicated in-pane search/editor controls are outside the current block API |
-| Git sync queue | Implemented: private index, serialized lock, offline queue, dirty-worktree guard, safe local refresh | Yes | Pending | Live AoE install and real remote verification |
-| Git conflict recovery | Implemented: base/local/remote snapshots, explicit per-note local/remote choice, no automatic body merge | Yes | Pending | Live AoE UI and interruption smoke tests |
+| Git sync queue | Implemented: private index, serialized lock, offline queue, safe Markdown/asset allowlist, remote tree validation, dirty-worktree guard, safe local refresh | Yes | Pending | Live AoE install and real remote verification |
+| Git conflict recovery | Implemented: base/local/remote Markdown snapshots and binary asset blob references, explicit local/remote choice, no automatic note-body merge | Yes | Pending | Live AoE UI and interruption smoke tests |
 | Packaging/build | Implemented; CI parses and executes manifest build steps, launches worker, and checks JSON-RPC | Yes | Pending | Verify actual AoE install/update lifecycle on AoE host |
 | Release readiness | Partially implemented | CI evidence | Pending | Complete live host checklist |
 
