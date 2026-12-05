@@ -881,3 +881,39 @@ def test_import_asset_rejects_unsupported_hardlink_and_oversize(
     with Vault(project / "notes") as vault:
         assert vault.read_note(path).body == "Body"
         assert vault.list_markdown() == [path]
+
+
+
+def test_stale_composer_action_cannot_update_a_different_selected_note(
+    project: Path,
+) -> None:
+    host = FakeHost(project)
+    with Vault(project / "notes") as vault:
+        first_path = vault.create_note(Note.create("First", "First body"))
+        first_id = vault.read_note(first_path).id
+        second_path = vault.create_note(Note.create("Second", "Second body"))
+
+    for path in (first_path, second_path):
+        request = {
+            "jsonrpc": "2.0",
+            "method": worker.OPEN_NOTE_METHOD,
+            "params": {"session_id": "session-1", "path": path},
+        }
+        assert worker.process_request(request, host) is None
+
+    stale_request = {
+        "jsonrpc": "2.0",
+        "id": 77,
+        "method": worker.REPLACE_NOTE_METHOD,
+        "params": {
+            "session_id": "session-1",
+            "path": first_path,
+            "note_id": first_id,
+            "composer": {"text": "must not overwrite"},
+        },
+    }
+    response = worker.process_request(stale_request, host)
+    assert response["error"]["code"] == -32009
+    with Vault(project / "notes") as vault:
+        assert vault.read_note(first_path).body == "First body"
+        assert vault.read_note(second_path).body == "Second body"
