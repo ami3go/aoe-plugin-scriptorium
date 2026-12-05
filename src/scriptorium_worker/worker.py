@@ -501,7 +501,7 @@ def _prepare_note_edit(host_rpc: Any, params: dict[str, Any]) -> dict[str, Any]:
         path = _SELECTED_NOTE_PATHS.get(session_id) if isinstance(session_id, str) else None
     if not path:
         raise RpcFault(-32004, "Select a note in the Scriptorium pane first")
-    _, vault = _session_and_vault(host_rpc, session_id)
+    session, vault = _session_and_vault(host_rpc, session_id)
     try:
         try:
             note = vault.read_note(path)
