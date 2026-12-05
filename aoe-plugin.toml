@@ -15,6 +15,7 @@ capabilities = [
   "session.read",
   "session.transcript.read",
   "composer.read",
+  "composer.write",
   "net",
 ]
 
@@ -98,3 +99,7 @@ platforms = ["linux", "macos"]
 [[runtime.build]]
 command = [".aoe-build/venv/bin/python", "-m", "pip", "install", "."]
 platforms = ["linux", "macos"]
+
+[[ui]]
+slot = "composer-action"
+id = "scriptorium_edit_note"
